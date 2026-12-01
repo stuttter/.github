@@ -83,7 +83,7 @@
           "config": "phpunit.xml.dist",
           "files": [
             { "path": "composer.json", "sha256": "569b410ec8e26083b35d7501c47330dcc515f15985cee8d76847bab6ba79f8a0" },
-            { "path": "composer.lock", "sha256": "864a5adad011743c7adedd95b88a82d1d432d7b6999b1d0afc064dfcccba4128" },
+            { "path": "composer.lock", "sha256": ["864a5adad011743c7adedd95b88a82d1d432d7b6999b1d0afc064dfcccba4128", "25d3237d3af4cde34b6abead779b678ca43bd3079d00b81479c4fbfd3ba15a24"] },
             { "path": "phpunit.xml.dist", "sha256": "a51a3fb9d0a54d88f2f3d1ab04dda9375cf6700966f1b8f2b4fd0715936365c7" },
             { "path": "tests/bootstrap.php", "sha256": "cdc13526cbf8024198363bf37d66d21784794eaa2c780dc4dd2ccdda131c5510" }
           ]
