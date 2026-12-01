@@ -44,6 +44,7 @@ function runtimeFixture() {
         'node_modules/fast-uri': { version: '3.1.9' },
         'node_modules/glob': { version: '14.0.3' },
         'node_modules/http-cache-semantics': { version: '4.3.0' },
+        'node_modules/isomorphic-git': { version: '1.38.8' },
         'node_modules/js-yaml': { version: '4.3.2' },
         'node_modules/minimatch': { version: '11.0.3' },
         'node_modules/proxy-addr': { version: '2.0.8' },

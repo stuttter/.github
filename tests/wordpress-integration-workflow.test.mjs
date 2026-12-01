@@ -74,7 +74,7 @@ test('wp-env is exact, locked, and carries the audited transitive overrides', ()
   assert.equal(runtime.overrides.qs, '6.17.1');
   assert.equal(runtime.overrides.rimraf, '6.1.3');
   assert.equal(runtime.overrides['simple-git'], '4.0.2');
-  assert.equal(runtime.overrides['isomorphic-git'], undefined);
+  assert.equal(runtime.overrides['isomorphic-git'], '1.38.8');
   assert.equal(lock.packages['node_modules/@simple-git/argv-parser'].version, '2.0.1');
   assert.equal(lock.packages['node_modules/@wordpress/env'].version, '11.16.0');
   assert.equal(lock.packages['node_modules/body-parser'].version, '1.20.9');
@@ -90,7 +90,8 @@ test('wp-env is exact, locked, and carries the audited transitive overrides', ()
   assert.equal(lock.packages['node_modules/simple-git'].version, '4.0.2');
   assert.equal(lock.packages['node_modules/@wp-playground/storage'].version, '3.1.53');
   assert.equal(lock.packages['node_modules/@wp-playground/storage'].dependencies['isomorphic-git'], '1.37.6');
-  assert.equal(lock.packages['node_modules/@wp-playground/storage/node_modules/isomorphic-git'].version, '1.37.6');
+  assert.equal(lock.packages['node_modules/isomorphic-git'].version, '1.38.8');
+  assert.equal(lock.packages['node_modules/@wp-playground/storage/node_modules/isomorphic-git'], undefined);
   assert.equal(lock.packages['node_modules/http-cache-semantics'].version, '4.3.0');
   assert.match(lock.packages['node_modules/@wordpress/env'].integrity, /^sha512-/u);
   assert.match(workflow, /node \.\.\/\.\.\/scripts\/patch-wordpress-env\.mjs node_modules\/@wordpress\/env\/lib/u);

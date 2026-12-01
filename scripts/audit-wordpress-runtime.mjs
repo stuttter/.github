@@ -19,6 +19,7 @@ const expectedVersions = {
   'fast-uri': '3.1.9',
   glob: '14.0.3',
   'http-cache-semantics': '4.3.0',
+  'isomorphic-git': '1.38.8',
   'js-yaml': '4.3.2',
   minimatch: '11.0.3',
   'proxy-addr': '2.0.8',
