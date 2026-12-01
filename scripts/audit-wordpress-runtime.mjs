@@ -34,9 +34,19 @@ const os = require('node:os');
 const path = require('node:path');
 
 (async () => {
+  const crossSpawn = require('cross-spawn');
   const { rimraf } = require('rimraf');
   require('glob');
   require('minimatch');
+
+  const spawnResult = crossSpawn.sync(
+    process.execPath,
+    ['-e', 'process.stdout.write(process.argv[1])', 'a b'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(spawnResult.error, null);
+  assert.equal(spawnResult.status, 0);
+  assert.equal(spawnResult.stdout, 'a b');
 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wordpress-runtime-rimraf-'));
   fs.mkdirSync(path.join(directory, 'nested'));
