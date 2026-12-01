@@ -29,7 +29,7 @@ function runtimeFixture() {
         'node_modules/http-cache-semantics': { version: '4.3.0' },
         'node_modules/isomorphic-git': { version: '1.38.8' },
         'node_modules/js-yaml': { version: '4.3.2' },
-        'node_modules/minimatch': { version: '11.0.5' },
+        'node_modules/minimatch': { version: '11.0.7' },
         'node_modules/proxy-addr': { version: '2.0.8' },
         'node_modules/qs': { version: '6.17.1' },
         'node_modules/rimraf': { version: '6.1.3' },
