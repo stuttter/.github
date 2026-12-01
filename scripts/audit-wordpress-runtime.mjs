@@ -21,11 +21,12 @@ const expectedVersions = {
   'http-cache-semantics': '4.3.0',
   'isomorphic-git': '1.38.8',
   'js-yaml': '4.3.2',
-  minimatch: '11.0.7',
+  minimatch: '11.0.10',
   'proxy-addr': '2.0.8',
   qs: '6.17.1',
   rimraf: '6.1.3',
   'simple-git': '4.0.2',
+  ws: '8.23.1',
 };
 const compatibilityProbe = String.raw`
 const assert = require('node:assert/strict');
@@ -38,6 +39,7 @@ const path = require('node:path');
   const { rimraf } = require('rimraf');
   require('glob');
   require('minimatch');
+  require('ws');
 
   const spawnResult = crossSpawn.sync(
     process.execPath,
