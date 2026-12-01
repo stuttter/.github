@@ -207,6 +207,7 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
       sha256: [
         'd12d11b0c3b916678c1b3cdf7bbe10f02fc94d28a2988aa5301e33d7da1facc0',
         'd22620e17b8dbfe541087504d8f3b0ae8897d4171c2ccd2f910be52baa567904',
+        'bacad4e2c0ba50eb98e66d7e030c6dea379152e9811e76c652fd0b8dad3e4e24',
       ],
     },
     { path: 'phpunit.xml.dist', sha256: 'c23c3afa83ae468cd04eb74991e71e9a69f95bf8520a54d9c5689b28e302a365' },

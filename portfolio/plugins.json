@@ -365,7 +365,7 @@
           "config": "phpunit.xml.dist",
           "files": [
             { "path": "composer.json", "sha256": ["d0a976dca1e9617f98cd67e30697a020ed94a3e8f56182818ac0d001f227b589", "a4222ba13d43cf31f586c8dd268dcb2ed9dd8af119ddefd138aafb6f3fef0f99"] },
-            { "path": "composer.lock", "sha256": ["d12d11b0c3b916678c1b3cdf7bbe10f02fc94d28a2988aa5301e33d7da1facc0", "d22620e17b8dbfe541087504d8f3b0ae8897d4171c2ccd2f910be52baa567904"] },
+            { "path": "composer.lock", "sha256": ["d12d11b0c3b916678c1b3cdf7bbe10f02fc94d28a2988aa5301e33d7da1facc0", "d22620e17b8dbfe541087504d8f3b0ae8897d4171c2ccd2f910be52baa567904", "bacad4e2c0ba50eb98e66d7e030c6dea379152e9811e76c652fd0b8dad3e4e24"] },
             { "path": "phpunit.xml.dist", "sha256": "c23c3afa83ae468cd04eb74991e71e9a69f95bf8520a54d9c5689b28e302a365" },
             { "path": "tests/bootstrap.php", "sha256": "45ef4fbfb2c85f4bab2c7bcd38218c59b01742d1fe86e61e30f1058f66134f8a" }
           ]
@@ -487,7 +487,7 @@
           "config": "phpunit.xml.dist",
           "files": [
             { "path": "composer.json", "sha256": ["0504b82e87a4eb026985c33e722ed57ca112c94c3530676021f502dfdbff4110", "dfdbf387d1fefdba6dbaabf40b400bb41c041c9eeb0689f94b31398fe26aa849"] },
-            { "path": "composer.lock", "sha256": ["5c99605085b1904f4d8f71991dedf6394b8c50fe9cf73bb2666d40ef66bb0bba", "f625c12335f413d110dd87c294cf95340580ae9ece69eed88dcb998ea2336a92", "103acb0408a33fe009a5881a1c02cbad2fe2576956e8a975cb1edb3e62aee321", "649fa86a40c2ca26c2075702a40b7d1a832a74dd5cc5987a2896756298d1c623"] },
+            { "path": "composer.lock", "sha256": ["5c99605085b1904f4d8f71991dedf6394b8c50fe9cf73bb2666d40ef66bb0bba", "f625c12335f413d110dd87c294cf95340580ae9ece69eed88dcb998ea2336a92", "103acb0408a33fe009a5881a1c02cbad2fe2576956e8a975cb1edb3e62aee321", "649fa86a40c2ca26c2075702a40b7d1a832a74dd5cc5987a2896756298d1c623", "7a6d9ec9396ee6a50fa15f09f11831bccf05d9a2aaabc0bff400191ce3e3c620"] },
             { "path": "phpunit.xml.dist", "sha256": "51c99ea65a60b1af445c05fe9a78a13eaba1ad9be6b1032635ef691ea9fa0d4e" },
             { "path": "tests/bootstrap.php", "sha256": "ac2db4be18f7c6fdec1cbd81aba1927f2426a6b70110972750089ff5dc93d2b3" }
           ]
@@ -584,7 +584,8 @@
                 "6b1d5eda17b5d607586eb848f9b4fd36aad04f5fde92c42a16b66e6df29c8dee",
                 "698c9bd7d32cde138fc8df59736f4abfa47690ffac770b45e383a789870dba1d",
                 "1545d8864035b84615b7d815ef9778aa110f2e4a8349455de9afc5b415865448",
-                "e156476821a626815480ea87403d12734526620465a3fcdb043851ced098597e"
+                "e156476821a626815480ea87403d12734526620465a3fcdb043851ced098597e",
+                "80586e8093cdac0c0c42d4e1837f45e4f6172047200081004945903005d82aa4"
               ]
             },
             { "path": "phpunit.xml.dist", "sha256": "073f45eccc9c8f2d7c7e84c36fb7cb7a1389e1e9c1ab29ab6217aba23f2a621b" },
