@@ -70,7 +70,7 @@ test('wp-env is exact, locked, and carries the audited transitive overrides', ()
   assert.equal(runtime.overrides['fast-uri'], '3.1.9');
   assert.equal(runtime.overrides.glob, '14.0.7');
   assert.equal(runtime.overrides['js-yaml'], '4.3.2');
-  assert.equal(runtime.overrides.minimatch, '11.0.5');
+  assert.equal(runtime.overrides.minimatch, '11.0.7');
   assert.equal(runtime.overrides['proxy-addr'], '2.0.8');
   assert.equal(runtime.overrides.qs, '6.17.1');
   assert.equal(runtime.overrides.rimraf, '6.1.3');
@@ -85,7 +85,7 @@ test('wp-env is exact, locked, and carries the audited transitive overrides', ()
   assert.equal(lock.packages['node_modules/fast-uri'].version, '3.1.9');
   assert.equal(lock.packages['node_modules/glob'].version, '14.0.7');
   assert.equal(lock.packages['node_modules/js-yaml'].version, '4.3.2');
-  assert.equal(lock.packages['node_modules/minimatch'].version, '11.0.5');
+  assert.equal(lock.packages['node_modules/minimatch'].version, '11.0.7');
   assert.equal(lock.packages['node_modules/proxy-addr'].version, '2.0.8');
   assert.equal(lock.packages['node_modules/qs'].version, '6.17.1');
   assert.equal(lock.packages['node_modules/rimraf'].version, '6.1.3');
