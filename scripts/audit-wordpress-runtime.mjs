@@ -11,16 +11,17 @@ const expectedVersions = {
   '@simple-git/argv-parser': '2.0.1',
   '@wordpress/env': '11.16.0',
   'body-parser': '1.20.9',
+  'cross-spawn': '7.1.0',
   got: '11.8.6',
   'cacheable-request': '7.0.4',
   express: '4.22.3',
   'fast-xml-parser': '5.12.0',
   'fast-uri': '3.1.9',
-  glob: '14.0.3',
+  glob: '14.0.7',
   'http-cache-semantics': '4.3.0',
   'isomorphic-git': '1.38.8',
   'js-yaml': '4.3.2',
-  minimatch: '11.0.3',
+  minimatch: '11.0.5',
   'proxy-addr': '2.0.8',
   qs: '6.17.1',
   rimraf: '6.1.3',
@@ -33,9 +34,19 @@ const os = require('node:os');
 const path = require('node:path');
 
 (async () => {
+  const crossSpawn = require('cross-spawn');
   const { rimraf } = require('rimraf');
   require('glob');
   require('minimatch');
+
+  const spawnResult = crossSpawn.sync(
+    process.execPath,
+    ['-e', 'process.stdout.write(process.argv[1])', 'a b'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(spawnResult.error, null);
+  assert.equal(spawnResult.status, 0);
+  assert.equal(spawnResult.stdout, 'a b');
 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wordpress-runtime-rimraf-'));
   fs.mkdirSync(path.join(directory, 'nested'));
