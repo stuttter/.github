@@ -153,7 +153,7 @@
           "config": "phpunit.xml.dist",
           "files": [
             { "path": "composer.json", "sha256": "5d8cbedf1c7b4b96a7f938c2124ff5fbfaf7f51c757e8a36a23ff45b70e087d9" },
-            { "path": "composer.lock", "sha256": ["42ee0422abc2884f4997b0e50ff009feb0647c52a13bc28ad36d086eb55f1fa0", "a9c9829e2e7b63a03d6c185e52a6a83b165561efd57fdf80474e453c6e5ad5cf"] },
+            { "path": "composer.lock", "sha256": "a9c9829e2e7b63a03d6c185e52a6a83b165561efd57fdf80474e453c6e5ad5cf" },
             { "path": "phpunit.xml.dist", "sha256": "b3d7ea362089a835aedb77e47f647d413f06f020578aefa2fc009836530e43ba" },
             { "path": "tests/bootstrap.php", "sha256": "9892da68f63b5f3d082535a6d717e7cabe3938888c06dca7126a024ab0f429f4" }
           ]
@@ -171,8 +171,8 @@
             "vendor:check": "node bin/check-vendored-assets.mjs"
           },
           "files": [
-            { "path": "package.json", "sha256": ["5e5c85236c669d045b8634c218db75525e01bd402722a7b2994db46c6c1a442a", "c74233600356a11cebc4c63779ec744c031e15bf612186b81454c3cb94b9c416"] },
-            { "path": "package-lock.json", "sha256": ["73168aefb08bf3dac6efc252701814b27ac3072abed530f59ed3215cd80a2e10", "5468254aa66f5da1dd61cd321eb27d343f913260abe3953b7be8cf30085f3a52"] },
+            { "path": "package.json", "sha256": "c74233600356a11cebc4c63779ec744c031e15bf612186b81454c3cb94b9c416" },
+            { "path": "package-lock.json", "sha256": "5468254aa66f5da1dd61cd321eb27d343f913260abe3953b7be8cf30085f3a52" },
             { "path": "bin/check-amd-loader.mjs", "sha256": "75910308b5bb3bcc40ea924ca7740334460d76cc71508f5fd276f9985effa8ad" },
             { "path": "bin/check-generated-assets.mjs", "sha256": "14ee73f2f3aac0058a457844301115250ccd21eeaddb414eace77e350dbcaca2" },
             { "path": "bin/check-vendored-assets.mjs", "sha256": "fc0a490a6bed5edc025906663b5cb90571e70b23ad50f807e1ab1a8abc1328e1" },
