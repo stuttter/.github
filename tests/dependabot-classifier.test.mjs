@@ -43,6 +43,26 @@ function npmUpdate(headDir, version) {
 	writeJson(lockPath, lock);
 }
 
+function npmTransitiveUpdate(headDir, version) {
+	const lockPath = join(headDir, 'package-lock.json');
+	const lock = json(lockPath);
+	lock.packages['node_modules/example-parser'].version = version;
+	lock.packages['node_modules/example-parser'].resolved = `https://registry.npmjs.org/example-parser/-/example-parser-${version}.tgz`;
+	writeJson(lockPath, lock);
+}
+
+function pnpmUpdate(headDir, name, from, to, beforeIntegrity = null, afterIntegrity = null) {
+	const path = join(headDir, 'pnpm-lock.yaml');
+	let lock = readFileSync(path, 'utf8');
+	lock = lock.replaceAll(`${name}@${from}`, `${name}@${to}`);
+	lock = lock.replaceAll(`${name}: ${from}`, `${name}: ${to}`);
+	lock = lock.replaceAll(`'${name}': ${from}`, `'${name}': ${to}`);
+	if (beforeIntegrity !== null && beforeIntegrity !== afterIntegrity) {
+		lock = lock.replace(beforeIntegrity, afterIntegrity);
+	}
+	writeFileSync(path, lock);
+}
+
 function composerUpdate(headDir, version) {
 	const manifestPath = join(headDir, 'composer.json');
 	const lockPath = join(headDir, 'composer.lock');
@@ -99,6 +119,68 @@ test('allows a bounded npm development patch and emits stable evidence', () => {
 		assert.deepEqual(result.changed_files, ['package-lock.json', 'package.json']);
 		assert.deepEqual(result.updates, [{ name: 'example-linter', from: '2.3.4', to: '2.3.5', level: 'patch', direct: true }]);
 		assert.deepEqual(result.reasons, []);
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('allows only the exact synchronized pnpm lock under explicit policy', () => {
+	const fixture = scenario('npm', (head) => {
+		npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
+	});
+	try {
+		const denied = classifyDependabotUpdate(fixture);
+		assert.equal(denied.decision, 'deny');
+		assert.ok(codes(denied).includes('unexpected_path_changed'));
+
+		const allowed = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+		assert.equal(allowed.decision, 'allow');
+		assert.deepEqual(allowed.changed_files, ['package-lock.json', 'pnpm-lock.yaml']);
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('requires pnpm synchronization and rejects unrelated pnpm lock drift', () => {
+	const stale = scenario('npm', (head) => npmTransitiveUpdate(head, '1.1.1'));
+	const drifted = scenario('npm', (head) => {
+		npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
+		const path = join(head, 'pnpm-lock.yaml');
+		writeFileSync(path, readFileSync(path, 'utf8').replace('  example-parser@1.1.1: {}', '  example-parser@1.1.1:\n    deprecated: unrelated'));
+	});
+	try {
+		for (const fixture of [stale, drifted]) {
+			const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+			assert.equal(result.decision, 'deny');
+			assert.ok(codes(result).includes('pnpm_lock_mismatch'));
+		}
+	} finally {
+		stale.cleanup();
+		drifted.cleanup();
+	}
+});
+
+test('requires the npm integrity transition to match the synchronized pnpm record', () => {
+	const fixture = scenario('npm', (head) => {
+		const lockPath = join(head, 'package-lock.json');
+		const lock = json(lockPath);
+		const beforeIntegrity = lock.packages['node_modules/example-parser'].integrity;
+		const afterIntegrity = `sha512-${Buffer.alloc(64, 1).toString('base64')}`;
+		npmTransitiveUpdate(head, '1.1.1');
+		const updated = json(lockPath);
+		updated.packages['node_modules/example-parser'].integrity = afterIntegrity;
+		writeJson(lockPath, updated);
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', beforeIntegrity, afterIntegrity);
+	});
+	try {
+		assert.equal(classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } }).decision, 'allow');
+		const path = join(fixture.headDir, 'pnpm-lock.yaml');
+		writeFileSync(path, readFileSync(path, 'utf8').replace('sha512-AQ', 'sha512-Ag'));
+		const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_mismatch'));
 	} finally {
 		fixture.cleanup();
 	}

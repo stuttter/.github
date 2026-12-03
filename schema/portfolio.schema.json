@@ -144,6 +144,7 @@
                 "required": ["version", "script", "scripts", "files"],
                 "properties": {
                   "version": { "enum": ["22", "24"] },
+                  "pnpm": { "const": "12.26.0" },
                   "script": { "const": "build:check" },
                   "scripts": {
                     "type": "object",

@@ -1,0 +1,29 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      example-linter:
+        specifier: 2.3.4
+        version: 2.3.4
+
+packages:
+
+  example-linter@2.3.4:
+    resolution: {integrity: sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==}
+
+  example-parser@1.1.0:
+    resolution: {integrity: sha512-AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg==}
+
+snapshots:
+
+  example-linter@2.3.4:
+    dependencies:
+      example-parser: 1.1.0
+
+  example-parser@1.1.0: {}

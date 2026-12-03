@@ -46,6 +46,12 @@ jobs:
       - name: Install locked visual tooling
         run: npm ci
 
+      - name: Validate locked pnpm toolchain
+        run: |
+          npm ci --ignore-scripts --prefix tools/pnpm
+          test "$(node tools/pnpm/node_modules/pnpm/bin/pnpm.mjs --version)" = '12.26.0'
+          npm audit --prefix tools/pnpm --audit-level=high
+
       - name: Validate locked WordPress integration runtime
         run: |
           npm ci --ignore-scripts --prefix runtime/wordpress
@@ -87,6 +93,8 @@ jobs:
           php -r 'json_decode(file_get_contents("portfolio/plugins.json"), true, 512, JSON_THROW_ON_ERROR);'
           php -r 'json_decode(file_get_contents("runtime/wordpress/package.json"), true, 512, JSON_THROW_ON_ERROR);'
           php -r 'json_decode(file_get_contents("runtime/wordpress/package-lock.json"), true, 512, JSON_THROW_ON_ERROR);'
+          php -r 'json_decode(file_get_contents("tools/pnpm/package.json"), true, 512, JSON_THROW_ON_ERROR);'
+          php -r 'json_decode(file_get_contents("tools/pnpm/package-lock.json"), true, 512, JSON_THROW_ON_ERROR);'
           php -r 'json_decode(file_get_contents("examples/plugin-standard.json"), true, 512, JSON_THROW_ON_ERROR);'
           php -r 'json_decode(file_get_contents("brand/tokens.json"), true, 512, JSON_THROW_ON_ERROR);'
           php -r 'json_decode(file_get_contents("brand/plugins.json"), true, 512, JSON_THROW_ON_ERROR);'

@@ -24,6 +24,8 @@ const ALLOWED_FILES = {
 	npm: new Set(['package.json', 'package-lock.json']),
 };
 
+const PNPM_LOCKFILE = 'pnpm-lock.yaml';
+
 function plainObject(value) {
 	return value !== null && typeof value === 'object' && ! Array.isArray(value);
 }
@@ -54,6 +56,20 @@ function readJson(root, path, errors) {
 		return value;
 	} catch (error) {
 		errors.push({ code: 'invalid_json', path, message: `${path}: ${error.message}` });
+		return null;
+	}
+}
+
+function readText(root, path, errors) {
+	try {
+		const status = lstatSync(join(root, path));
+		if (! status.isFile() || status.isSymbolicLink()) {
+			errors.push({ code: 'unsafe_required_path', path, message: `${path} must be a regular file and cannot be a symbolic link.` });
+			return null;
+		}
+		return readFileSync(join(root, path), 'utf8');
+	} catch (error) {
+		errors.push({ code: 'invalid_lockfile', path, message: `${path}: ${error.message}` });
 		return null;
 	}
 }
@@ -167,13 +183,19 @@ function safeChangedSpecifier(specifier, version) {
 function policyResult(policy, errors) {
 	if (! plainObject(policy)) {
 		errors.push({ code: 'invalid_policy', message: 'Policy must be an object.' });
-		return { allow_minor: false };
+		return { allow_minor: false, sync_pnpm_lock: false };
 	}
-	const unknown = Object.keys(policy).filter((key) => key !== 'allow_minor');
-	if (unknown.length || ('allow_minor' in policy && typeof policy.allow_minor !== 'boolean')) {
-		errors.push({ code: 'invalid_policy', message: 'Policy accepts only a boolean allow_minor property.' });
+	const accepted = new Set(['allow_minor', 'sync_pnpm_lock']);
+	const unknown = Object.keys(policy).filter((key) => ! accepted.has(key));
+	if (unknown.length
+		|| ('allow_minor' in policy && typeof policy.allow_minor !== 'boolean')
+		|| ('sync_pnpm_lock' in policy && typeof policy.sync_pnpm_lock !== 'boolean')) {
+		errors.push({ code: 'invalid_policy', message: 'Policy accepts only boolean allow_minor and sync_pnpm_lock properties.' });
 	}
-	return { allow_minor: policy.allow_minor === true };
+	return {
+		allow_minor: policy.allow_minor === true,
+		sync_pnpm_lock: policy.sync_pnpm_lock === true,
+	};
 }
 
 function recordUpdate(name, before, after, direct, policy, updates, errors) {
@@ -453,6 +475,94 @@ function validNpmSource(name, version, resolved) {
 	}
 }
 
+function replaceToken(source, before, after) {
+	const parts = source.split(before);
+	return { source: parts.join(after), count: parts.length - 1 };
+}
+
+function expectedPnpmLock(beforeLock, changes, errors) {
+	if (! beforeLock.startsWith("lockfileVersion: '9.0'\n")) {
+		errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use lockfileVersion 9.0.' });
+		return null;
+	}
+
+	let expected = beforeLock;
+	const identities = new Set();
+	for (const change of changes.sort((a, b) => `${a.name}@${a.from}`.localeCompare(`${b.name}@${b.from}`))) {
+		const identity = `${change.name}@${change.from}`;
+		if (identities.has(identity)) {
+			errors.push({ code: 'pnpm_lock_ambiguous_update', dependency: change.name, message: `pnpm synchronization cannot safely classify duplicate ${identity} records.` });
+			continue;
+		}
+		identities.add(identity);
+
+		const targetIdentity = `${change.name}@${change.to}`;
+		if (expected.includes(targetIdentity)) {
+			errors.push({ code: 'pnpm_lock_ambiguous_update', dependency: change.name, message: `pnpm-lock.yaml already contains ${targetIdentity}.` });
+			continue;
+		}
+
+		const identityResult = replaceToken(expected, identity, targetIdentity);
+		if (identityResult.count === 0) {
+			errors.push({ code: 'pnpm_lock_missing_dependency', dependency: change.name, message: `pnpm-lock.yaml does not contain ${identity}.` });
+			continue;
+		}
+		expected = identityResult.source;
+
+		let referenceCount = 0;
+		for (const [before, after] of [
+			[`${change.name}: ${change.from}`, `${change.name}: ${change.to}`],
+			[`'${change.name}': ${change.from}`, `'${change.name}': ${change.to}`],
+			[`\"${change.name}\": ${change.from}`, `\"${change.name}\": ${change.to}`],
+		]) {
+			const result = replaceToken(expected, before, after);
+			expected = result.source;
+			referenceCount += result.count;
+		}
+		if (referenceCount === 0) {
+			errors.push({ code: 'pnpm_lock_missing_reference', dependency: change.name, message: `pnpm-lock.yaml does not reference ${change.name} ${change.from}.` });
+		}
+
+		if (! validSha512Integrity(change.beforeIntegrity) || ! validSha512Integrity(change.afterIntegrity)) {
+			errors.push({ code: 'invalid_lockfile', dependency: change.name, message: `npm integrity values for ${change.name} must both be SHA-512 digests before pnpm synchronization.` });
+			continue;
+		}
+		if (change.beforeIntegrity !== change.afterIntegrity) {
+			const integrityResult = replaceToken(expected, change.beforeIntegrity, change.afterIntegrity);
+			if (integrityResult.count !== 1) {
+				errors.push({ code: 'pnpm_lock_ambiguous_integrity', dependency: change.name, message: `pnpm-lock.yaml must contain exactly one prior integrity value for ${change.name}.` });
+				continue;
+			}
+			expected = integrityResult.source;
+		}
+	}
+	return expected;
+}
+
+function validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPackages, errors) {
+	const beforeLock = readText(baseRoot, PNPM_LOCKFILE, errors);
+	const afterLock = readText(headRoot, PNPM_LOCKFILE, errors);
+	if (beforeLock === null || afterLock === null) return;
+
+	const changes = [];
+	for (const [path, before] of beforePackages) {
+		if (! path) continue;
+		const after = afterPackages.get(path);
+		if (! after || before.version === after.version) continue;
+		changes.push({
+			name: npmPackageName(path),
+			from: before.version,
+			to: after.version,
+			beforeIntegrity: before.integrity,
+			afterIntegrity: after.integrity,
+		});
+	}
+	const expected = expectedPnpmLock(beforeLock, changes, errors);
+	if (expected !== null && expected !== afterLock) {
+		errors.push({ code: 'pnpm_lock_mismatch', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml is not the exact synchronized form of the npm dependency update.' });
+	}
+}
+
 function classifyNpm(baseRoot, headRoot, policy, updates, errors) {
 	const beforeManifest = readJson(baseRoot, 'package.json', errors);
 	const afterManifest = readJson(headRoot, 'package.json', errors);
@@ -568,6 +678,9 @@ function classifyNpm(baseRoot, headRoot, policy, updates, errors) {
 	if (updates.length === 0) {
 		errors.push({ code: 'no_version_update', message: 'No existing npm development dependency version changed.' });
 	}
+	if (policy.sync_pnpm_lock) {
+		validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPackages, errors);
+	}
 }
 
 export function classifyDependabotUpdate({ baseDir, headDir, policy = {} }) {
@@ -602,8 +715,10 @@ export function classifyDependabotUpdate({ baseDir, headDir, policy = {} }) {
 	}
 
 	if (ecosystem) {
+		const allowed = new Set(ALLOWED_FILES[ecosystem]);
+		if (ecosystem === 'npm' && normalizedPolicy.sync_pnpm_lock) allowed.add(PNPM_LOCKFILE);
 		for (const path of changes) {
-			if (! ALLOWED_FILES[ecosystem].has(path)) {
+			if (! allowed.has(path)) {
 				const protectedPath = PROTECTED_PATHS.some((prefix) => path === prefix || path.startsWith(prefix));
 				errors.push({
 					code: protectedPath ? 'protected_path_changed' : 'unexpected_path_changed',
@@ -652,7 +767,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 		process.stdout.write(`${JSON.stringify(evidence, null, 2)}\n`);
 		process.exitCode = evidence.decision === 'allow' ? 0 : 1;
 	} catch (error) {
-		process.stdout.write(`${JSON.stringify({ schema_version: 1, decision: 'deny', class: 'dependabot-development-dependency', ecosystem: null, policy: { allow_minor: false }, changed_files: [], updates: [], reasons: [{ code: 'classifier_error', message: error.message }] }, null, 2)}\n`);
+		process.stdout.write(`${JSON.stringify({ schema_version: 1, decision: 'deny', class: 'dependabot-development-dependency', ecosystem: null, policy: { allow_minor: false, sync_pnpm_lock: false }, changed_files: [], updates: [], reasons: [{ code: 'classifier_error', message: error.message }] }, null, 2)}\n`);
 		process.exitCode = 2;
 	}
 }
