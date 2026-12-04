@@ -96,8 +96,8 @@ transitive npm package version and integrity change. Direct dependency updates
 remain outside this guarded policy because pnpm importer constraints require a
 separate manifest-aware review. A stale pnpm lock, an unrelated metadata
 refresh, an added package record, or any ambiguous mapping fails closed.
-Non-empty pnpm override and patched dependency sections also require a separate
-review.
+Any pnpm override or patched dependency section declaration also requires a
+separate review.
 Reusable CI installs the pinned central pnpm toolchain with lifecycle scripts,
 pnpmfile hooks, and workspace discovery disabled, performs a frozen pnpm
 install, then replaces that installation with the canonical npm clean install

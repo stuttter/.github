@@ -283,10 +283,14 @@ test('rejects duplicate npm paths moving through one pnpm identity', () => {
 	}
 });
 
-test('rejects pnpm locks with override or patch sections', () => {
+test('rejects every pnpm override or patch section declaration', () => {
 	for (const addSection of [
 		(lock) => lock.replace('\npackages:\n', '\noverrides:\n  example-linter>example-parser: 1.1.0\n\npackages:\n'),
-		(lock) => lock.concat('\npatchedDependencies:\n  example-parser@1.1.0: patches/example-parser.patch\n'),
+		(lock) => lock.replace('\npackages:\n', '\noverrides: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', "\n'overrides':\n  example-parser@<1.1.0: 1.1.0\n\npackages:\n"),
+		(lock) => lock.replace('\npackages:\n', '\noverrides: \n# pinned:\n  example-linter>example-parser: 1.1.0\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\noverrides: {}\n\npackages:\n'),
+		(lock) => lock.concat('\n"patchedDependencies":\n  example-parser@1.1.0: patches/example-parser.patch\n'),
 	]) {
 		const fixture = pnpmScenario((head, base) => {
 			for (const root of [base, head]) {

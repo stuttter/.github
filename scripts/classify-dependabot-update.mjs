@@ -510,11 +510,11 @@ function patternCount(source, pattern) {
 	return Array.from(source.matchAll(pattern)).length;
 }
 
-function pnpmSection(source, name, errors, required = true) {
+function pnpmSection(source, name, errors) {
 	const marker = `${name}:\n`;
 	const start = source.indexOf(marker);
 	if (start === -1) {
-		if (required) errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: `pnpm-lock.yaml must contain exactly one ${name} section.` });
+		errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: `pnpm-lock.yaml must contain exactly one ${name} section.` });
 		return null;
 	}
 	if (source.indexOf(marker, start + marker.length) !== -1) {
@@ -544,12 +544,10 @@ function expectedPnpmLock(beforeLock, changes, errors) {
 		errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use lockfileVersion 9.0.' });
 		return null;
 	}
-	for (const name of ['overrides', 'patchedDependencies']) {
-		const section = pnpmSection(beforeLock, name, errors, false);
-		if (section !== null && section.body.trim() !== '') {
-			errors.push({ code: 'pnpm_lock_unsupported_section', path: PNPM_LOCKFILE, message: `Synchronized pnpm classification does not support a non-empty ${name} section.` });
-			return null;
-		}
+	const unsupportedSection = /^['"]?(overrides|patchedDependencies)['"]?[ \t]*:/gmu.exec(beforeLock);
+	if (unsupportedSection !== null) {
+		errors.push({ code: 'pnpm_lock_unsupported_section', path: PNPM_LOCKFILE, message: `Synchronized pnpm classification does not support a declared ${unsupportedSection[1]} section.` });
+		return null;
 	}
 
 	let expected = beforeLock;
