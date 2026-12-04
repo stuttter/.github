@@ -609,6 +609,12 @@ function validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPa
 		if (! path) continue;
 		const after = afterPackages.get(path);
 		if (! after || before.version === after.version) continue;
+		if (! isDeepStrictEqual(
+			cloneWithout(before, ['version', 'resolved', 'integrity', 'license']),
+			cloneWithout(after, ['version', 'resolved', 'integrity', 'license']),
+		)) {
+			errors.push({ code: 'pnpm_lock_unmapped_record_change', dependency: npmPackageName(path), message: `${path} changed fields that cannot be mapped exactly into pnpm-lock.yaml.` });
+		}
 		changes.push({
 			name: npmPackageName(path),
 			from: before.version,
@@ -781,6 +787,9 @@ export function classifyDependabotUpdate({ baseDir, headDir, policy = {}, reposi
 	}
 	if (! ecosystem) {
 		errors.push({ code: 'no_supported_update', message: 'No supported dependency update was found.' });
+	}
+	if (ecosystem === 'npm' && base.has(PNPM_LOCKFILE) && ! normalizedPolicy.sync_pnpm_lock) {
+		errors.push({ code: 'pnpm_lock_policy_required', path: PNPM_LOCKFILE, message: 'An npm update in a dual-lock repository requires synchronized pnpm lock policy.' });
 	}
 
 	if (ecosystem) {

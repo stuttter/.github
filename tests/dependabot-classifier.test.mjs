@@ -16,18 +16,26 @@ function writeJson(path, value) {
 	writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function scenario(ecosystem, mutate) {
+function scenario(ecosystem, mutate, { includePnpm = false } = {}) {
 	const root = mkdtempSync(join(tmpdir(), `dependabot-${ecosystem}-`));
 	const baseDir = join(root, 'base');
 	const headDir = join(root, 'head');
 	cpSync(join(fixtures, ecosystem, 'base'), baseDir, { recursive: true });
 	cpSync(baseDir, headDir, { recursive: true });
+	if (ecosystem === 'npm' && ! includePnpm) {
+		rmSync(join(baseDir, 'pnpm-lock.yaml'), { force: true });
+		rmSync(join(headDir, 'pnpm-lock.yaml'), { force: true });
+	}
 	mutate(headDir, baseDir);
 	return {
 		baseDir,
 		headDir,
 		cleanup: () => rmSync(root, { recursive: true, force: true }),
 	};
+}
+
+function pnpmScenario(mutate) {
+	return scenario('npm', mutate, { includePnpm: true });
 }
 
 function npmUpdate(headDir, version) {
@@ -144,7 +152,7 @@ test('allows a bounded npm development patch and emits stable evidence', () => {
 });
 
 test('allows only the exact synchronized pnpm lock under explicit policy', () => {
-	const fixture = scenario('npm', (head) => {
+	const fixture = pnpmScenario((head) => {
 		const integrity = npmTransitiveUpdate(head, '1.1.1');
 		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 	});
@@ -172,7 +180,7 @@ test('rejects pnpm drift in overlapping package names and prerelease identities'
 		['nested-example-parser@1.1.0', 'nested-example-parser@1.1.1'],
 		['example-parser@1.1.0-rc.1', 'example-parser@1.1.1-rc.1'],
 	]) {
-		const fixture = scenario('npm', (head) => {
+		const fixture = pnpmScenario((head) => {
 			const integrity = npmTransitiveUpdate(head, '1.1.1');
 			pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 			const path = join(head, 'pnpm-lock.yaml');
@@ -189,7 +197,7 @@ test('rejects pnpm drift in overlapping package names and prerelease identities'
 });
 
 test('rejects a partial npm update when the prior package version remains', () => {
-	const fixture = scenario('npm', (head, base) => {
+	const fixture = pnpmScenario((head, base) => {
 		for (const root of [base, head]) {
 			const path = join(root, 'package-lock.json');
 			const lock = json(path);
@@ -210,8 +218,73 @@ test('rejects a partial npm update when the prior package version remains', () =
 	}
 });
 
+test('rejects synchronized updates with unmapped npm record changes', () => {
+	for (const recordChange of [
+		{ dependencies: { 'example-linter': '2.3.4' } },
+		{ engines: { node: '>=20' }, peerDependencies: { 'example-linter': '^2.3.4' } },
+	]) {
+		const fixture = pnpmScenario((head) => {
+			const integrity = npmTransitiveUpdate(head, '1.1.1');
+			const path = join(head, 'package-lock.json');
+			const lock = json(path);
+			Object.assign(lock.packages['node_modules/example-parser'], recordChange);
+			writeJson(path, lock);
+			pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		});
+		try {
+			const result = classifyPnpm(fixture);
+			assert.equal(result.decision, 'deny');
+			assert.ok(codes(result).includes('pnpm_lock_unmapped_record_change'));
+		} finally {
+			fixture.cleanup();
+		}
+	}
+});
+
+test('allows package license metadata that does not alter the synchronized graph', () => {
+	const fixture = pnpmScenario((head) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		const path = join(head, 'package-lock.json');
+		const lock = json(path);
+		lock.packages['node_modules/example-parser'].license = 'MIT';
+		writeJson(path, lock);
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		assert.equal(classifyPnpm(fixture).decision, 'allow');
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects duplicate npm paths moving through one pnpm identity', () => {
+	const fixture = pnpmScenario((head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'package-lock.json');
+			const lock = json(path);
+			lock.packages['node_modules/example-linter/node_modules/example-parser'] = {
+				...lock.packages['node_modules/example-parser'],
+			};
+			writeJson(path, lock);
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		const path = join(head, 'package-lock.json');
+		const lock = json(path);
+		Object.assign(lock.packages['node_modules/example-linter/node_modules/example-parser'], lock.packages['node_modules/example-parser']);
+		writeJson(path, lock);
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_ambiguous_update'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
 test('rejects pnpm rewrites outside package and snapshot records', () => {
-	const fixture = scenario('npm', (head, base) => {
+	const fixture = pnpmScenario((head, base) => {
 		for (const root of [base, head]) {
 			const path = join(root, 'pnpm-lock.yaml');
 			const lock = readFileSync(path, 'utf8')
@@ -232,7 +305,7 @@ test('rejects pnpm rewrites outside package and snapshot records', () => {
 });
 
 test('pnpm synchronization fails closed for direct dependencies that also have transitive references', () => {
-	const fixture = scenario('npm', (head, base) => {
+	const fixture = pnpmScenario((head, base) => {
 		for (const root of [base, head]) {
 			const path = join(root, 'pnpm-lock.yaml');
 			writeFileSync(path, readFileSync(path, 'utf8').replace('  example-parser@1.1.0: {}', '  example-parser@1.1.0:\n    dependencies:\n      example-linter: 2.3.4'));
@@ -250,14 +323,17 @@ test('pnpm synchronization fails closed for direct dependencies that also have t
 });
 
 test('requires pnpm synchronization and rejects unrelated pnpm lock drift', () => {
-	const stale = scenario('npm', (head) => npmTransitiveUpdate(head, '1.1.1'));
-	const drifted = scenario('npm', (head) => {
+	const stale = pnpmScenario((head) => npmTransitiveUpdate(head, '1.1.1'));
+	const drifted = pnpmScenario((head) => {
 		const integrity = npmTransitiveUpdate(head, '1.1.1');
 		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 		const path = join(head, 'pnpm-lock.yaml');
 		writeFileSync(path, readFileSync(path, 'utf8').replace('  example-parser@1.1.1: {}', '  example-parser@1.1.1:\n    deprecated: unrelated'));
 	});
 	try {
+		const withoutPolicy = classifyDependabotUpdate(stale);
+		assert.equal(withoutPolicy.decision, 'deny');
+		assert.ok(codes(withoutPolicy).includes('pnpm_lock_policy_required'));
 		for (const fixture of [stale, drifted]) {
 			const result = classifyPnpm(fixture);
 			assert.equal(result.decision, 'deny');
@@ -270,7 +346,7 @@ test('requires pnpm synchronization and rejects unrelated pnpm lock drift', () =
 });
 
 test('requires the npm integrity transition to match the synchronized pnpm record', () => {
-	const fixture = scenario('npm', (head) => {
+	const fixture = pnpmScenario((head) => {
 		const integrity = npmTransitiveUpdate(head, '1.1.1');
 		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 	});
@@ -287,7 +363,7 @@ test('requires the npm integrity transition to match the synchronized pnpm recor
 });
 
 test('rejects a pnpm version transition that reuses the prior integrity', () => {
-	const fixture = scenario('npm', (head) => {
+	const fixture = pnpmScenario((head) => {
 		const lockPath = join(head, 'package-lock.json');
 		const beforeIntegrity = json(lockPath).packages['node_modules/example-parser'].integrity;
 		npmTransitiveUpdate(head, '1.1.1');
@@ -1354,7 +1430,7 @@ test('CLI emits JSON evidence and uses allow/deny exit statuses', () => {
 });
 
 test('CLI applies the explicit synchronized pnpm policy fixture', () => {
-	const fixture = scenario('npm', (head) => {
+	const fixture = pnpmScenario((head) => {
 		const integrity = npmTransitiveUpdate(head, '1.1.1');
 		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 	});
