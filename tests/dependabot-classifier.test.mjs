@@ -342,6 +342,46 @@ test('rejects pnpm locks that are not valid UTF-8', () => {
 	}
 });
 
+test('rejects a leading byte-order mark in the updated pnpm lock', () => {
+	const fixture = pnpmScenario((head) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		const path = join(head, 'pnpm-lock.yaml');
+		writeFileSync(path, Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), readFileSync(path)]));
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_noncanonical_character'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects a partial pnpm update when an npm alias retains the prior version', () => {
+	const fixture = pnpmScenario((head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'package-lock.json');
+			const lock = json(path);
+			lock.packages['node_modules/example-linter'].dependencies['example-parser-alias'] = 'npm:example-parser@1.1.0';
+			lock.packages['node_modules/example-parser-alias'] = {
+				...lock.packages['node_modules/example-parser'],
+				name: 'example-parser',
+			};
+			writeJson(path, lock);
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_partial_update'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
 test('rejects a stale package identity in a peer-suffixed importer', () => {
 	const fixture = pnpmScenario((head, base) => {
 		for (const root of [base, head]) {

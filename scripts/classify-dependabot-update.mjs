@@ -69,7 +69,7 @@ function readText(root, path, errors) {
 			errors.push({ code: 'unsafe_required_path', path, message: `${path} must be a regular file and cannot be a symbolic link.` });
 			return null;
 		}
-		return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(join(root, path)));
+		return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(root, path)));
 	} catch (error) {
 		errors.push({ code: 'invalid_lockfile', path, message: `${path}: ${error.message}` });
 		return null;
@@ -405,6 +405,10 @@ function npmPackageName(path) {
 	return index === -1 ? null : path.slice(index + marker.length);
 }
 
+function npmRecordName(path, record) {
+	return typeof record?.name === 'string' ? record.name : npmPackageName(path);
+}
+
 function resolveNpmDependency(packages, parentPath, name) {
 	let directory = parentPath;
 	while (true) {
@@ -540,10 +544,6 @@ function replacePnpmSection(source, name, transform, errors) {
 }
 
 function expectedPnpmLock(beforeLock, changes, errors) {
-	if (/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\uFEFF]/u.test(beforeLock)) {
-		errors.push({ code: 'pnpm_lock_noncanonical_character', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use LF line endings and cannot contain control characters or alternate YAML line separators.' });
-		return null;
-	}
 	const topLevelLines = beforeLock.split('\n').filter((line) => line !== '' && ! /^[ \t]/u.test(line));
 	const supportedTopLevelLines = [
 		"lockfileVersion: '9.0'",
@@ -621,6 +621,12 @@ function validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPa
 	const beforeLock = readText(baseRoot, PNPM_LOCKFILE, errors);
 	const afterLock = readText(headRoot, PNPM_LOCKFILE, errors);
 	if (beforeLock === null || afterLock === null) return;
+	for (const lock of [beforeLock, afterLock]) {
+		if (/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\uFEFF]/u.test(lock)) {
+			errors.push({ code: 'pnpm_lock_noncanonical_character', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use LF line endings and cannot contain control characters, byte-order marks, or alternate YAML line separators.' });
+			return;
+		}
+	}
 	for (const update of updates.filter(({ direct }) => direct)) {
 		errors.push({ code: 'pnpm_direct_update_unsupported', dependency: update.name, message: `Direct dependency ${update.name} requires a separate manifest-aware pnpm review.` });
 	}
@@ -647,7 +653,7 @@ function validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPa
 	}
 	for (const change of changes) {
 		const priorVersionRemains = Array.from(afterPackages.entries()).some(([path, record]) => path
-			&& npmPackageName(path) === change.name
+			&& npmRecordName(path, record) === change.name
 			&& record.version === change.from);
 		if (priorVersionRemains) {
 			errors.push({ code: 'pnpm_lock_partial_update', dependency: change.name, message: `pnpm synchronization cannot replace ${change.name}@${change.from} while that npm version remains in the updated graph.` });
