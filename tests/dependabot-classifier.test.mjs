@@ -121,6 +121,14 @@ function codes(evidence) {
 	return evidence.reasons.map(({ code }) => code);
 }
 
+function classifyPnpm(fixture, policy = {}) {
+	return classifyDependabotUpdate({
+		...fixture,
+		repository: 'JJJ/post-type-switcher',
+		policy: { ...policy, sync_pnpm_lock: true },
+	});
+}
+
 test('allows a bounded npm development patch and emits stable evidence', () => {
 	const fixture = scenario('npm', (head) => npmUpdate(head, '2.3.5'));
 	try {
@@ -145,7 +153,10 @@ test('allows only the exact synchronized pnpm lock under explicit policy', () =>
 		assert.equal(denied.decision, 'deny');
 		assert.ok(codes(denied).includes('unexpected_path_changed'));
 
-		const allowed = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+		const missingEnrollment = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+		assert.equal(missingEnrollment.decision, 'deny');
+		assert.ok(codes(missingEnrollment).includes('invalid_pnpm_enrollment'));
+		const allowed = classifyPnpm(fixture);
 		assert.equal(allowed.decision, 'allow');
 		assert.deepEqual(allowed.changed_files, ['package-lock.json', 'pnpm-lock.yaml']);
 		const synchronized = readFileSync(join(fixture.headDir, 'pnpm-lock.yaml'), 'utf8');
@@ -168,12 +179,55 @@ test('rejects pnpm drift in overlapping package names and prerelease identities'
 			writeFileSync(path, readFileSync(path, 'utf8').replaceAll(before, after));
 		});
 		try {
-			const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+			const result = classifyPnpm(fixture);
 			assert.equal(result.decision, 'deny');
 			assert.ok(codes(result).includes('pnpm_lock_mismatch'));
 		} finally {
 			fixture.cleanup();
 		}
+	}
+});
+
+test('rejects a partial npm update when the prior package version remains', () => {
+	const fixture = scenario('npm', (head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'package-lock.json');
+			const lock = json(path);
+			lock.packages['node_modules/example-linter/node_modules/example-parser'] = {
+				...lock.packages['node_modules/example-parser'],
+			};
+			writeJson(path, lock);
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_partial_update'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects pnpm rewrites outside package and snapshot records', () => {
+	const fixture = scenario('npm', (head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'pnpm-lock.yaml');
+			const lock = readFileSync(path, 'utf8')
+				.replace('\npackages:\n', '\noverrides:\n  example-parser: 1.1.0\n\npackages:\n')
+				.concat('\npatchedDependencies:\n  example-parser@1.1.0: patches/example-parser.patch\n');
+			writeFileSync(path, lock);
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_mismatch'));
+	} finally {
+		fixture.cleanup();
 	}
 });
 
@@ -187,7 +241,7 @@ test('pnpm synchronization fails closed for direct dependencies that also have t
 		pnpmUpdate(head, 'example-linter', '2.3.4', '2.3.5');
 	});
 	try {
-		const result = classifyDependabotUpdate({ ...fixture, policy: { allow_minor: true, sync_pnpm_lock: true } });
+		const result = classifyPnpm(fixture, { allow_minor: true });
 		assert.equal(result.decision, 'deny');
 		assert.ok(codes(result).includes('pnpm_direct_update_unsupported'));
 	} finally {
@@ -205,7 +259,7 @@ test('requires pnpm synchronization and rejects unrelated pnpm lock drift', () =
 	});
 	try {
 		for (const fixture of [stale, drifted]) {
-			const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+			const result = classifyPnpm(fixture);
 			assert.equal(result.decision, 'deny');
 			assert.ok(codes(result).includes('pnpm_lock_mismatch'));
 		}
@@ -221,10 +275,10 @@ test('requires the npm integrity transition to match the synchronized pnpm recor
 		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 	});
 	try {
-		assert.equal(classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } }).decision, 'allow');
+		assert.equal(classifyPnpm(fixture).decision, 'allow');
 		const path = join(fixture.headDir, 'pnpm-lock.yaml');
 		writeFileSync(path, readFileSync(path, 'utf8').replace('sha512-AQ', 'sha512-Ag'));
-		const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+		const result = classifyPnpm(fixture);
 		assert.equal(result.decision, 'deny');
 		assert.ok(codes(result).includes('pnpm_lock_mismatch'));
 	} finally {
@@ -243,7 +297,7 @@ test('rejects a pnpm version transition that reuses the prior integrity', () => 
 		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
 	});
 	try {
-		const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+		const result = classifyPnpm(fixture);
 		assert.equal(result.decision, 'deny');
 		assert.ok(codes(result).includes('pnpm_lock_reused_integrity'));
 	} finally {
@@ -1312,8 +1366,11 @@ test('CLI applies the explicit synchronized pnpm policy fixture', () => {
 			'--policy', join(fixtures, 'allow-minor-pnpm.json'),
 		];
 		const missingEnrollment = spawnSync(process.execPath, argumentsList, { encoding: 'utf8' });
-		assert.equal(missingEnrollment.status, 2);
-		assert.match(JSON.parse(missingEnrollment.stdout).reasons[0].message, /explicit repository identity/u);
+		assert.equal(missingEnrollment.status, 1);
+		assert.equal(JSON.parse(missingEnrollment.stdout).reasons[0].code, 'invalid_pnpm_enrollment');
+		const wrongEnrollment = spawnSync(process.execPath, [...argumentsList, '--repository', 'stuttter/wp-user-groups'], { encoding: 'utf8' });
+		assert.equal(wrongEnrollment.status, 1);
+		assert.equal(JSON.parse(wrongEnrollment.stdout).reasons[0].code, 'invalid_pnpm_enrollment');
 		const command = spawnSync(process.execPath, [...argumentsList, '--repository', 'JJJ/post-type-switcher'], { encoding: 'utf8' });
 		assert.equal(command.status, 0, command.stderr);
 		assert.equal(JSON.parse(command.stdout).decision, 'allow');

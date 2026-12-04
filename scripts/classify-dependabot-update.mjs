@@ -510,6 +510,31 @@ function patternCount(source, pattern) {
 	return Array.from(source.matchAll(pattern)).length;
 }
 
+function pnpmSection(source, name, errors) {
+	const marker = `${name}:\n`;
+	const start = source.indexOf(marker);
+	if (start === -1 || source.indexOf(marker, start + marker.length) !== -1) {
+		errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: `pnpm-lock.yaml must contain exactly one ${name} section.` });
+		return null;
+	}
+	const bodyStart = start + marker.length;
+	const nextSection = /^\S[^\n]*:\s*$/gmu;
+	nextSection.lastIndex = bodyStart;
+	const match = nextSection.exec(source);
+	return {
+		before: source.slice(0, bodyStart),
+		body: source.slice(bodyStart, match?.index ?? source.length),
+		after: source.slice(match?.index ?? source.length),
+	};
+}
+
+function replacePnpmSection(source, name, transform, errors) {
+	const section = pnpmSection(source, name, errors);
+	if (section === null) return { source, count: 0 };
+	const result = transform(section.body);
+	return { source: `${section.before}${result.source}${section.after}`, count: result.count };
+}
+
 function expectedPnpmLock(beforeLock, changes, errors) {
 	if (! beforeLock.startsWith("lockfileVersion: '9.0'\n")) {
 		errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use lockfileVersion 9.0.' });
@@ -527,19 +552,25 @@ function expectedPnpmLock(beforeLock, changes, errors) {
 		identities.add(identity);
 
 		const targetIdentity = `${change.name}@${change.to}`;
-		if (patternCount(expected, pnpmIdentityPattern(targetIdentity)) > 0) {
+		const packages = pnpmSection(expected, 'packages', errors);
+		const snapshots = pnpmSection(expected, 'snapshots', errors);
+		if (packages === null || snapshots === null) return null;
+		if (patternCount(packages.body, pnpmIdentityPattern(targetIdentity)) > 0
+			|| patternCount(snapshots.body, pnpmIdentityPattern(targetIdentity)) > 0) {
 			errors.push({ code: 'pnpm_lock_ambiguous_update', dependency: change.name, message: `pnpm-lock.yaml already contains ${targetIdentity}.` });
 			continue;
 		}
 
-		const identityResult = replacePattern(expected, pnpmIdentityPattern(identity), (match, boundary) => `${boundary}${targetIdentity}`);
-		if (identityResult.count === 0) {
+		const packageIdentity = replacePnpmSection(expected, 'packages', (body) => replacePattern(body, pnpmIdentityPattern(identity), (match, boundary) => `${boundary}${targetIdentity}`), errors);
+		expected = packageIdentity.source;
+		const snapshotIdentity = replacePnpmSection(expected, 'snapshots', (body) => replacePattern(body, pnpmIdentityPattern(identity), (match, boundary) => `${boundary}${targetIdentity}`), errors);
+		expected = snapshotIdentity.source;
+		if (packageIdentity.count !== 1 || snapshotIdentity.count === 0) {
 			errors.push({ code: 'pnpm_lock_missing_dependency', dependency: change.name, message: `pnpm-lock.yaml does not contain ${identity}.` });
 			continue;
 		}
-		expected = identityResult.source;
 
-		const referenceResult = replacePattern(expected, pnpmReferencePattern(change.name, change.from), (match, prefix) => `${prefix}${change.to}`);
+		const referenceResult = replacePnpmSection(expected, 'snapshots', (body) => replacePattern(body, pnpmReferencePattern(change.name, change.from), (match, prefix) => `${prefix}${change.to}`), errors);
 		expected = referenceResult.source;
 		const referenceCount = referenceResult.count;
 		if (referenceCount === 0) {
@@ -554,7 +585,7 @@ function expectedPnpmLock(beforeLock, changes, errors) {
 			errors.push({ code: 'pnpm_lock_reused_integrity', dependency: change.name, message: `Updated dependency ${change.name} must use a new SHA-512 integrity value.` });
 			continue;
 		}
-		const integrityResult = replaceLiteral(expected, change.beforeIntegrity, change.afterIntegrity);
+		const integrityResult = replacePnpmSection(expected, 'packages', (body) => replaceLiteral(body, change.beforeIntegrity, change.afterIntegrity), errors);
 		if (integrityResult.count !== 1) {
 			errors.push({ code: 'pnpm_lock_ambiguous_integrity', dependency: change.name, message: `pnpm-lock.yaml must contain exactly one prior integrity value for ${change.name}.` });
 			continue;
@@ -585,6 +616,14 @@ function validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPa
 			beforeIntegrity: before.integrity,
 			afterIntegrity: after.integrity,
 		});
+	}
+	for (const change of changes) {
+		const priorVersionRemains = Array.from(afterPackages.entries()).some(([path, record]) => path
+			&& npmPackageName(path) === change.name
+			&& record.version === change.from);
+		if (priorVersionRemains) {
+			errors.push({ code: 'pnpm_lock_partial_update', dependency: change.name, message: `pnpm synchronization cannot replace ${change.name}@${change.from} while that npm version remains in the updated graph.` });
+		}
 	}
 	const expected = expectedPnpmLock(beforeLock, changes, errors);
 	if (expected !== null && expected !== afterLock) {
@@ -712,9 +751,10 @@ function classifyNpm(baseRoot, headRoot, policy, updates, errors) {
 	}
 }
 
-export function classifyDependabotUpdate({ baseDir, headDir, policy = {} }) {
+export function classifyDependabotUpdate({ baseDir, headDir, policy = {}, repository = null }) {
 	const errors = [];
 	const normalizedPolicy = policyResult(policy, errors);
+	if (normalizedPolicy.sync_pnpm_lock) validatePnpmEnrollment(repository, errors);
 	const baseRoot = resolve(baseDir);
 	const headRoot = resolve(headDir);
 	const base = inventory(baseRoot);
@@ -774,21 +814,33 @@ export function classifyDependabotUpdate({ baseDir, headDir, policy = {} }) {
 	};
 }
 
-function validatePnpmEnrollment(repository) {
+function validatePnpmEnrollment(repository, errors) {
 	if (typeof repository !== 'string' || ! /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository)) {
-		throw new Error('Synchronized pnpm policy requires an explicit repository identity.');
+		errors.push({ code: 'invalid_pnpm_enrollment', message: 'Synchronized pnpm policy requires an explicit repository identity.' });
+		return;
 	}
-	const inventory = JSON.parse(readFileSync(join(standardRoot, 'portfolio/plugins.json'), 'utf8'));
+	let inventory;
+	let toolchain;
+	try {
+		inventory = JSON.parse(readFileSync(join(standardRoot, 'portfolio/plugins.json'), 'utf8'));
+		toolchain = JSON.parse(readFileSync(join(standardRoot, 'tools/pnpm/package.json'), 'utf8'));
+	} catch {
+		errors.push({ code: 'invalid_pnpm_enrollment', message: 'Synchronized pnpm policy could not load the central inventory and toolchain.' });
+		return;
+	}
 	const targets = inventory.repositories?.filter((target) => target.repository === repository) ?? [];
-	if (targets.length !== 1) throw new Error(`${repository} must have exactly one central inventory entry.`);
+	if (targets.length !== 1) {
+		errors.push({ code: 'invalid_pnpm_enrollment', message: `${repository} must have exactly one central inventory entry.` });
+		return;
+	}
 	const node = targets[0].checks?.node;
-	const toolchain = JSON.parse(readFileSync(join(standardRoot, 'tools/pnpm/package.json'), 'utf8'));
 	if (! node?.pnpm || node.pnpm !== toolchain.dependencies?.pnpm) {
-		throw new Error(`${repository} must pin the exact central pnpm toolchain before synchronized lock classification.`);
+		errors.push({ code: 'invalid_pnpm_enrollment', message: `${repository} must pin the exact central pnpm toolchain before synchronized lock classification.` });
+		return;
 	}
 	const files = new Set(node.files?.map(({ path }) => path) ?? []);
 	for (const path of ['package-lock.json', PNPM_LOCKFILE]) {
-		if (! files.has(path)) throw new Error(`${repository} must centrally hash ${path} before synchronized lock classification.`);
+		if (! files.has(path)) errors.push({ code: 'invalid_pnpm_enrollment', path, message: `${repository} must centrally hash ${path} before synchronized lock classification.` });
 	}
 }
 
@@ -806,7 +858,6 @@ function parseArguments(argv) {
 		if (flag === '--repository') result.repository = value;
 	}
 	if (! result.baseDir || ! result.headDir) throw new Error('Both --base-dir and --head-dir are required.');
-	if (result.policy.sync_pnpm_lock === true) validatePnpmEnrollment(result.repository);
 	return result;
 }
 

@@ -86,9 +86,9 @@ independent registry-attestation gate is available.
 
 An npm repository that intentionally commits a pnpm lockfile may opt in to the
 additional `sync_pnpm_lock` policy. The central inventory must pin the exact
-supported pnpm release and hash both lockfiles. The classifier CLI requires the
-repository identity and verifies that inventory enrollment before enabling the
-policy. The classifier then requires
+supported pnpm release and hash both lockfiles. Every classifier entry point
+requires a trusted repository identity and verifies that inventory enrollment
+before enabling the policy. The classifier then requires
 `pnpm-lock.yaml` to be the byte-exact transformation implied by each existing
 transitive npm package version and integrity change. Direct dependency updates
 remain outside this guarded policy because pnpm importer constraints require a
