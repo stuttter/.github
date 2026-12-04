@@ -193,7 +193,7 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
   assert.equal(userAvatars.manifest.multisite, true);
   assert.equal(userAvatars.manifest.minimum_php, '7.4');
   assert.equal(userAvatars.manifest.minimum_wordpress, '6.4');
-  assert.equal(userAvatars.manifest.tested_wordpress, '7.1');
+  assert.equal(userAvatars.manifest.tested_wordpress, '7.2');
   assert.equal(userAvatars.manifest.wordpress_org, true);
   assert.equal(userAvatars.manifest.release_branch, 'master');
   assert.deepEqual(userAvatars.manifest.php_matrix, ['7.4', '8.0', '8.2', '8.4']);
@@ -230,7 +230,7 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
   assert.equal(userPreferences.manifest.multisite, true);
   assert.equal(userPreferences.manifest.minimum_php, '7.4');
   assert.equal(userPreferences.manifest.minimum_wordpress, '6.4');
-  assert.equal(userPreferences.manifest.tested_wordpress, '7.1');
+  assert.equal(userPreferences.manifest.tested_wordpress, '7.2');
   assert.equal(userPreferences.manifest.wordpress_org, true);
   assert.equal(userPreferences.manifest.release_branch, 'master');
   assert.deepEqual(userPreferences.manifest.php_matrix, ['7.4', '8.0', '8.2', '8.4']);
@@ -267,4 +267,20 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
     php: '7.4',
     topology: 'single-site',
   });
+});
+
+test('every enabled portfolio repository declares WordPress 7.2 compatibility', () => {
+  const inventory = JSON.parse(readFileSync(new URL('../portfolio/plugins.json', import.meta.url), 'utf8'));
+  const enabled = inventory.repositories.filter(({ enabled: isEnabled }) => isEnabled);
+  const userSignups = enabled.find(({ repository }) => repository === 'stuttter/wp-user-signups');
+  const multiNetwork = enabled.find(({ repository }) => repository === 'stuttter/wp-multi-network');
+
+  assert.equal(enabled.length, 17);
+  assert.deepEqual([...new Set(enabled.map(({ manifest }) => manifest.tested_wordpress))], ['7.2']);
+  assert.deepEqual(userSignups.protection.extra_required_checks, [
+    'WordPress 6.4 / PHP 7.4 / single-site',
+    'WordPress 7.2 / PHP 8.4 / single-site',
+    'WordPress 7.2 / PHP 8.4 / multisite',
+  ]);
+  assert.equal(multiNetwork.manifest.tested_wordpress, '7.2');
 });
