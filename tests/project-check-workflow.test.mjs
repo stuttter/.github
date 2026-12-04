@@ -42,8 +42,9 @@ test('Node assets require an exact lockfile, disabled lifecycle scripts, and a f
     assert.match(workflow, /test "\$\{NODE_BUILD_SCRIPT\}" = 'build:check'/u);
     assert.match(workflow, /project-check-policy\.mjs[^\n]+--mode verify/u);
     assert.match(workflow, /npm ci --ignore-scripts/u);
-    assert.match(workflow, /PNPM_VERSION/u);
-    assert.match(workflow, /tools\/pnpm\/node_modules\/pnpm\/bin\/pnpm\.mjs with current install --frozen-lockfile --ignore-scripts/u);
+    assert.match(workflow, /PNPM_VERSION: \$\{\{ (?:matrix\.pnpm|steps\.project-policy\.outputs\.node_pnpm_version) \}\}/u);
+    assert.match(workflow, /npm ci --ignore-scripts --prefix \.portfolio-standard\/tools\/pnpm/u);
+    assert.match(workflow, /tools\/pnpm\/node_modules\/pnpm\/bin\/pnpm\.mjs with current install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --ignore-workspace[\s\S]+git diff --exit-code -- pnpm-lock\.yaml[\s\S]+\n\s+npm ci --ignore-scripts\n/u);
     assert.match(workflow, /npm run-script "\$\{NODE_BUILD_SCRIPT\}"/u);
   }
 });

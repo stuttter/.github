@@ -20,6 +20,12 @@ packages:
   example-parser@1.1.0:
     resolution: {integrity: sha512-AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg==}
 
+  example-parser@1.1.0-rc.1:
+    resolution: {integrity: sha512-AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw==}
+
+  nested-example-parser@1.1.0:
+    resolution: {integrity: sha512-BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA==}
+
 snapshots:
 
   example-linter@2.3.4:
@@ -27,3 +33,7 @@ snapshots:
       example-parser: 1.1.0
 
   example-parser@1.1.0: {}
+
+  example-parser@1.1.0-rc.1: {}
+
+  nested-example-parser@1.1.0: {}

@@ -51,12 +51,19 @@ function npmTransitiveUpdate(headDir, version) {
 	writeJson(lockPath, lock);
 }
 
+function escapeRegExp(value) {
+	return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
 function pnpmUpdate(headDir, name, from, to, beforeIntegrity = null, afterIntegrity = null) {
 	const path = join(headDir, 'pnpm-lock.yaml');
 	let lock = readFileSync(path, 'utf8');
-	lock = lock.replaceAll(`${name}@${from}`, `${name}@${to}`);
-	lock = lock.replaceAll(`${name}: ${from}`, `${name}: ${to}`);
-	lock = lock.replaceAll(`'${name}': ${from}`, `'${name}': ${to}`);
+	const identity = `${name}@${from}`;
+	const identityPattern = new RegExp(`(^|[\\s('"])${escapeRegExp(identity)}(?=[:()\\s'"]|$)`, 'gmu');
+	lock = lock.replace(identityPattern, (match, boundary) => `${boundary}${name}@${to}`);
+	const keys = [name, `'${name}'`, `\"${name}\"`].map(escapeRegExp).join('|');
+	const referencePattern = new RegExp(`^([ \\t]*(?:${keys}):[ \\t]+)${escapeRegExp(from)}(?=$|[ \\t(])`, 'gmu');
+	lock = lock.replace(referencePattern, (match, prefix) => `${prefix}${to}`);
 	if (beforeIntegrity !== null && beforeIntegrity !== afterIntegrity) {
 		lock = lock.replace(beforeIntegrity, afterIntegrity);
 	}
@@ -137,6 +144,23 @@ test('allows only the exact synchronized pnpm lock under explicit policy', () =>
 		const allowed = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
 		assert.equal(allowed.decision, 'allow');
 		assert.deepEqual(allowed.changed_files, ['package-lock.json', 'pnpm-lock.yaml']);
+		const synchronized = readFileSync(join(fixture.headDir, 'pnpm-lock.yaml'), 'utf8');
+		assert.match(synchronized, /nested-example-parser@1\.1\.0/u);
+		assert.match(synchronized, /example-parser@1\.1\.0-rc\.1/u);
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('pnpm synchronization fails closed for direct dependency updates', () => {
+	const fixture = scenario('npm', (head) => {
+		npmUpdate(head, '2.3.5');
+		pnpmUpdate(head, 'example-linter', '2.3.4', '2.3.5');
+	});
+	try {
+		const result = classifyDependabotUpdate({ ...fixture, policy: { allow_minor: true, sync_pnpm_lock: true } });
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_missing_reference'));
 	} finally {
 		fixture.cleanup();
 	}
@@ -1226,6 +1250,25 @@ test('CLI emits JSON evidence and uses allow/deny exit statuses', () => {
 			resolve('scripts/classify-dependabot-update.mjs'),
 			'--base-dir', fixture.baseDir,
 			'--head-dir', fixture.headDir,
+		], { encoding: 'utf8' });
+		assert.equal(command.status, 0, command.stderr);
+		assert.equal(JSON.parse(command.stdout).decision, 'allow');
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('CLI applies the explicit synchronized pnpm policy fixture', () => {
+	const fixture = scenario('npm', (head) => {
+		npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
+	});
+	try {
+		const command = spawnSync(process.execPath, [
+			resolve('scripts/classify-dependabot-update.mjs'),
+			'--base-dir', fixture.baseDir,
+			'--head-dir', fixture.headDir,
+			'--policy', join(fixtures, 'allow-minor-pnpm.json'),
 		], { encoding: 'utf8' });
 		assert.equal(command.status, 0, command.stderr);
 		assert.equal(JSON.parse(command.stdout).decision, 'allow');

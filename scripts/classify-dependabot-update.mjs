@@ -475,9 +475,37 @@ function validNpmSource(name, version, resolved) {
 	}
 }
 
-function replaceToken(source, before, after) {
+function replaceLiteral(source, before, after) {
 	const parts = source.split(before);
 	return { source: parts.join(after), count: parts.length - 1 };
+}
+
+function escapeRegExp(value) {
+	return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function pnpmIdentityPattern(identity) {
+	return new RegExp(`(^|[\\s('"])${escapeRegExp(identity)}(?=[:()\\s'"]|$)`, 'gmu');
+}
+
+function pnpmReferencePattern(name, version) {
+	const keys = [name, `'${name}'`, `\"${name}\"`].map(escapeRegExp).join('|');
+	return new RegExp(`^([ \\t]*(?:${keys}):[ \\t]+)${escapeRegExp(version)}(?=$|[ \\t(])`, 'gmu');
+}
+
+function replacePattern(source, pattern, replacement) {
+	let count = 0;
+	return {
+		source: source.replace(pattern, (...matches) => {
+			count += 1;
+			return replacement(...matches);
+		}),
+		count,
+	};
+}
+
+function patternCount(source, pattern) {
+	return Array.from(source.matchAll(pattern)).length;
 }
 
 function expectedPnpmLock(beforeLock, changes, errors) {
@@ -497,28 +525,21 @@ function expectedPnpmLock(beforeLock, changes, errors) {
 		identities.add(identity);
 
 		const targetIdentity = `${change.name}@${change.to}`;
-		if (expected.includes(targetIdentity)) {
+		if (patternCount(expected, pnpmIdentityPattern(targetIdentity)) > 0) {
 			errors.push({ code: 'pnpm_lock_ambiguous_update', dependency: change.name, message: `pnpm-lock.yaml already contains ${targetIdentity}.` });
 			continue;
 		}
 
-		const identityResult = replaceToken(expected, identity, targetIdentity);
+		const identityResult = replacePattern(expected, pnpmIdentityPattern(identity), (match, boundary) => `${boundary}${targetIdentity}`);
 		if (identityResult.count === 0) {
 			errors.push({ code: 'pnpm_lock_missing_dependency', dependency: change.name, message: `pnpm-lock.yaml does not contain ${identity}.` });
 			continue;
 		}
 		expected = identityResult.source;
 
-		let referenceCount = 0;
-		for (const [before, after] of [
-			[`${change.name}: ${change.from}`, `${change.name}: ${change.to}`],
-			[`'${change.name}': ${change.from}`, `'${change.name}': ${change.to}`],
-			[`\"${change.name}\": ${change.from}`, `\"${change.name}\": ${change.to}`],
-		]) {
-			const result = replaceToken(expected, before, after);
-			expected = result.source;
-			referenceCount += result.count;
-		}
+		const referenceResult = replacePattern(expected, pnpmReferencePattern(change.name, change.from), (match, prefix) => `${prefix}${change.to}`);
+		expected = referenceResult.source;
+		const referenceCount = referenceResult.count;
 		if (referenceCount === 0) {
 			errors.push({ code: 'pnpm_lock_missing_reference', dependency: change.name, message: `pnpm-lock.yaml does not reference ${change.name} ${change.from}.` });
 		}
@@ -528,7 +549,7 @@ function expectedPnpmLock(beforeLock, changes, errors) {
 			continue;
 		}
 		if (change.beforeIntegrity !== change.afterIntegrity) {
-			const integrityResult = replaceToken(expected, change.beforeIntegrity, change.afterIntegrity);
+			const integrityResult = replaceLiteral(expected, change.beforeIntegrity, change.afterIntegrity);
 			if (integrityResult.count !== 1) {
 				errors.push({ code: 'pnpm_lock_ambiguous_integrity', dependency: change.name, message: `pnpm-lock.yaml must contain exactly one prior integrity value for ${change.name}.` });
 				continue;

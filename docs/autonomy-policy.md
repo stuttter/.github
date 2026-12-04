@@ -88,12 +88,14 @@ An npm repository that intentionally commits a pnpm lockfile may opt in to the
 additional `sync_pnpm_lock` policy. The central inventory must pin the exact
 supported pnpm release and hash both lockfiles. The classifier then requires
 `pnpm-lock.yaml` to be the byte-exact transformation implied by each existing
-transitive npm package version and integrity change. A stale pnpm lock, an
-unrelated metadata refresh, an added package record, or any ambiguous mapping
-fails closed. Reusable CI installs the pinned central pnpm toolchain with
-lifecycle scripts disabled, performs a frozen pnpm install, then replaces that
-installation with the canonical npm clean install before building the public
-assets.
+transitive npm package version and integrity change. Direct dependency updates
+remain outside this guarded policy because pnpm importer constraints require a
+separate manifest-aware review. A stale pnpm lock, an unrelated metadata
+refresh, an added package record, or any ambiguous mapping fails closed.
+Reusable CI installs the pinned central pnpm toolchain with lifecycle scripts,
+pnpmfile hooks, and workspace discovery disabled, performs a frozen pnpm
+install, then replaces that installation with the canonical npm clean install
+before building the public assets.
 
 ## Draft-to-ready transition
 
