@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, TextDecoder } from 'node:util';
 import {
 	readFileSync,
 	readdirSync,
 	lstatSync,
 } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const standardRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const PROTECTED_PATHS = [
 	'.github/',
@@ -23,6 +25,8 @@ const ALLOWED_FILES = {
 	composer: new Set(['composer.json', 'composer.lock']),
 	npm: new Set(['package.json', 'package-lock.json']),
 };
+
+const PNPM_LOCKFILE = 'pnpm-lock.yaml';
 
 function plainObject(value) {
 	return value !== null && typeof value === 'object' && ! Array.isArray(value);
@@ -54,6 +58,20 @@ function readJson(root, path, errors) {
 		return value;
 	} catch (error) {
 		errors.push({ code: 'invalid_json', path, message: `${path}: ${error.message}` });
+		return null;
+	}
+}
+
+function readText(root, path, errors) {
+	try {
+		const status = lstatSync(join(root, path));
+		if (! status.isFile() || status.isSymbolicLink()) {
+			errors.push({ code: 'unsafe_required_path', path, message: `${path} must be a regular file and cannot be a symbolic link.` });
+			return null;
+		}
+		return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(join(root, path)));
+	} catch (error) {
+		errors.push({ code: 'invalid_lockfile', path, message: `${path}: ${error.message}` });
 		return null;
 	}
 }
@@ -167,13 +185,19 @@ function safeChangedSpecifier(specifier, version) {
 function policyResult(policy, errors) {
 	if (! plainObject(policy)) {
 		errors.push({ code: 'invalid_policy', message: 'Policy must be an object.' });
-		return { allow_minor: false };
+		return { allow_minor: false, sync_pnpm_lock: false };
 	}
-	const unknown = Object.keys(policy).filter((key) => key !== 'allow_minor');
-	if (unknown.length || ('allow_minor' in policy && typeof policy.allow_minor !== 'boolean')) {
-		errors.push({ code: 'invalid_policy', message: 'Policy accepts only a boolean allow_minor property.' });
+	const accepted = new Set(['allow_minor', 'sync_pnpm_lock']);
+	const unknown = Object.keys(policy).filter((key) => ! accepted.has(key));
+	if (unknown.length
+		|| ('allow_minor' in policy && typeof policy.allow_minor !== 'boolean')
+		|| ('sync_pnpm_lock' in policy && typeof policy.sync_pnpm_lock !== 'boolean')) {
+		errors.push({ code: 'invalid_policy', message: 'Policy accepts only boolean allow_minor and sync_pnpm_lock properties.' });
 	}
-	return { allow_minor: policy.allow_minor === true };
+	return {
+		allow_minor: policy.allow_minor === true,
+		sync_pnpm_lock: policy.sync_pnpm_lock === true,
+	};
 }
 
 function recordUpdate(name, before, after, direct, policy, updates, errors) {
@@ -381,6 +405,10 @@ function npmPackageName(path) {
 	return index === -1 ? null : path.slice(index + marker.length);
 }
 
+function npmRecordName(path, record) {
+	return typeof record?.name === 'string' ? record.name : npmPackageName(path);
+}
+
 function resolveNpmDependency(packages, parentPath, name) {
 	let directory = parentPath;
 	while (true) {
@@ -450,6 +478,190 @@ function validNpmSource(name, version, resolved) {
 			&& url.hash === '';
 	} catch {
 		return false;
+	}
+}
+
+function replaceLiteral(source, before, after) {
+	const parts = source.split(before);
+	return { source: parts.join(after), count: parts.length - 1 };
+}
+
+function escapeRegExp(value) {
+	return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function pnpmIdentityPattern(identity) {
+	return new RegExp(`(^|[\\s('"])${escapeRegExp(identity)}(?=[:()\\s'"]|$)`, 'gmu');
+}
+
+function pnpmReferencePattern(name, version) {
+	const keys = [name, `'${name}'`, `\"${name}\"`].map(escapeRegExp).join('|');
+	return new RegExp(`^([ \\t]*(?:${keys}):[ \\t]+)${escapeRegExp(version)}(?=$|[ \\t(])`, 'gmu');
+}
+
+function replacePattern(source, pattern, replacement) {
+	let count = 0;
+	return {
+		source: source.replace(pattern, (...matches) => {
+			count += 1;
+			return replacement(...matches);
+		}),
+		count,
+	};
+}
+
+function patternCount(source, pattern) {
+	return Array.from(source.matchAll(pattern)).length;
+}
+
+function pnpmSection(source, name, errors) {
+	const marker = `${name}:\n`;
+	const start = source.indexOf(marker);
+	if (start === -1) {
+		errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: `pnpm-lock.yaml must contain exactly one ${name} section.` });
+		return null;
+	}
+	if (source.indexOf(marker, start + marker.length) !== -1) {
+		errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: `pnpm-lock.yaml must contain exactly one ${name} section.` });
+		return null;
+	}
+	const bodyStart = start + marker.length;
+	const nextSection = /^\S[^\n]*:\s*$/gmu;
+	nextSection.lastIndex = bodyStart;
+	const match = nextSection.exec(source);
+	return {
+		before: source.slice(0, bodyStart),
+		body: source.slice(bodyStart, match?.index ?? source.length),
+		after: source.slice(match?.index ?? source.length),
+	};
+}
+
+function replacePnpmSection(source, name, transform, errors) {
+	const section = pnpmSection(source, name, errors);
+	if (section === null) return { source, count: 0 };
+	const result = transform(section.body);
+	return { source: `${section.before}${result.source}${section.after}`, count: result.count };
+}
+
+function expectedPnpmLock(beforeLock, changes, errors) {
+	const topLevelLines = beforeLock.split('\n').filter((line) => line !== '' && ! /^[ \t]/u.test(line));
+	const supportedTopLevelLines = [
+		"lockfileVersion: '9.0'",
+		'settings:',
+		'importers:',
+		'packages:',
+		'snapshots:',
+	];
+	if (! isDeepStrictEqual(topLevelLines, supportedTopLevelLines)) {
+		errors.push({ code: 'pnpm_lock_unsupported_section', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use the exact supported canonical top-level layout without overrides, patches, aliases, tags, directives, or additional sections.' });
+		return null;
+	}
+
+	let expected = beforeLock;
+	const identities = new Set();
+	for (const change of changes.sort((a, b) => `${a.name}@${a.from}`.localeCompare(`${b.name}@${b.from}`))) {
+		const identity = `${change.name}@${change.from}`;
+		if (identities.has(identity)) {
+			errors.push({ code: 'pnpm_lock_ambiguous_update', dependency: change.name, message: `pnpm synchronization cannot safely classify duplicate ${identity} records.` });
+			continue;
+		}
+		identities.add(identity);
+
+		const targetIdentity = `${change.name}@${change.to}`;
+		const packages = pnpmSection(expected, 'packages', errors);
+		const snapshots = pnpmSection(expected, 'snapshots', errors);
+		if (packages === null || snapshots === null) return null;
+		if (patternCount(packages.body, pnpmIdentityPattern(targetIdentity)) > 0
+			|| patternCount(snapshots.body, pnpmIdentityPattern(targetIdentity)) > 0) {
+			errors.push({ code: 'pnpm_lock_ambiguous_update', dependency: change.name, message: `pnpm-lock.yaml already contains ${targetIdentity}.` });
+			continue;
+		}
+
+		const packageIdentity = replacePnpmSection(expected, 'packages', (body) => replacePattern(body, pnpmIdentityPattern(identity), (match, boundary) => `${boundary}${targetIdentity}`), errors);
+		expected = packageIdentity.source;
+		const snapshotIdentity = replacePnpmSection(expected, 'snapshots', (body) => replacePattern(body, pnpmIdentityPattern(identity), (match, boundary) => `${boundary}${targetIdentity}`), errors);
+		expected = snapshotIdentity.source;
+		if (packageIdentity.count !== 1 || snapshotIdentity.count === 0) {
+			errors.push({ code: 'pnpm_lock_missing_dependency', dependency: change.name, message: `pnpm-lock.yaml does not contain ${identity}.` });
+			continue;
+		}
+
+		const referenceResult = replacePnpmSection(expected, 'snapshots', (body) => replacePattern(body, pnpmReferencePattern(change.name, change.from), (match, prefix) => `${prefix}${change.to}`), errors);
+		expected = referenceResult.source;
+		const referenceCount = referenceResult.count;
+		if (referenceCount === 0) {
+			errors.push({ code: 'pnpm_lock_missing_reference', dependency: change.name, message: `pnpm-lock.yaml does not reference ${change.name} ${change.from}.` });
+		}
+		if (patternCount(expected, pnpmIdentityPattern(identity)) > 0) {
+			errors.push({ code: 'pnpm_lock_stale_identity', dependency: change.name, message: `pnpm-lock.yaml retains ${identity} outside the synchronized package and snapshot records.` });
+		}
+		if (patternCount(expected, pnpmReferencePattern(change.name, change.from)) > 0) {
+			errors.push({ code: 'pnpm_lock_stale_reference', dependency: change.name, message: `pnpm-lock.yaml retains a ${change.name} ${change.from} reference outside synchronized snapshot dependencies.` });
+		}
+
+		if (! validSha512Integrity(change.beforeIntegrity) || ! validSha512Integrity(change.afterIntegrity)) {
+			errors.push({ code: 'invalid_lockfile', dependency: change.name, message: `npm integrity values for ${change.name} must both be SHA-512 digests before pnpm synchronization.` });
+			continue;
+		}
+		if (change.beforeIntegrity === change.afterIntegrity) {
+			errors.push({ code: 'pnpm_lock_reused_integrity', dependency: change.name, message: `Updated dependency ${change.name} must use a new SHA-512 integrity value.` });
+			continue;
+		}
+		const integrityResult = replacePnpmSection(expected, 'packages', (body) => replaceLiteral(body, change.beforeIntegrity, change.afterIntegrity), errors);
+		if (integrityResult.count !== 1) {
+			errors.push({ code: 'pnpm_lock_ambiguous_integrity', dependency: change.name, message: `pnpm-lock.yaml must contain exactly one prior integrity value for ${change.name}.` });
+			continue;
+		}
+		expected = integrityResult.source;
+	}
+	return expected;
+}
+
+function validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPackages, updates, errors) {
+	const beforeLock = readText(baseRoot, PNPM_LOCKFILE, errors);
+	const afterLock = readText(headRoot, PNPM_LOCKFILE, errors);
+	if (beforeLock === null || afterLock === null) return;
+	for (const lock of [beforeLock, afterLock]) {
+		if (/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\uFEFF]/u.test(lock)) {
+			errors.push({ code: 'pnpm_lock_noncanonical_character', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use LF line endings and cannot contain control characters, byte-order marks, or alternate YAML line separators.' });
+			return;
+		}
+	}
+	for (const update of updates.filter(({ direct }) => direct)) {
+		errors.push({ code: 'pnpm_direct_update_unsupported', dependency: update.name, message: `Direct dependency ${update.name} requires a separate manifest-aware pnpm review.` });
+	}
+	if (updates.some(({ direct }) => direct)) return;
+
+	const changes = [];
+	for (const [path, before] of beforePackages) {
+		if (! path) continue;
+		const after = afterPackages.get(path);
+		if (! after || before.version === after.version) continue;
+		if (! isDeepStrictEqual(
+			cloneWithout(before, ['version', 'resolved', 'integrity', 'license']),
+			cloneWithout(after, ['version', 'resolved', 'integrity', 'license']),
+		)) {
+			errors.push({ code: 'pnpm_lock_unmapped_record_change', dependency: npmPackageName(path), message: `${path} changed fields that cannot be mapped exactly into pnpm-lock.yaml.` });
+		}
+		changes.push({
+			name: npmPackageName(path),
+			from: before.version,
+			to: after.version,
+			beforeIntegrity: before.integrity,
+			afterIntegrity: after.integrity,
+		});
+	}
+	for (const change of changes) {
+		const priorVersionRemains = Array.from(afterPackages.entries()).some(([path, record]) => path
+			&& npmRecordName(path, record) === change.name
+			&& record.version === change.from);
+		if (priorVersionRemains) {
+			errors.push({ code: 'pnpm_lock_partial_update', dependency: change.name, message: `pnpm synchronization cannot replace ${change.name}@${change.from} while that npm version remains in the updated graph.` });
+		}
+	}
+	const expected = expectedPnpmLock(beforeLock, changes, errors);
+	if (expected !== null && expected !== afterLock) {
+		errors.push({ code: 'pnpm_lock_mismatch', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml is not the exact synchronized form of the npm dependency update.' });
 	}
 }
 
@@ -568,11 +780,15 @@ function classifyNpm(baseRoot, headRoot, policy, updates, errors) {
 	if (updates.length === 0) {
 		errors.push({ code: 'no_version_update', message: 'No existing npm development dependency version changed.' });
 	}
+	if (policy.sync_pnpm_lock) {
+		validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPackages, updates, errors);
+	}
 }
 
-export function classifyDependabotUpdate({ baseDir, headDir, policy = {} }) {
+export function classifyDependabotUpdate({ baseDir, headDir, policy = {}, repository = null }) {
 	const errors = [];
 	const normalizedPolicy = policyResult(policy, errors);
+	if (normalizedPolicy.sync_pnpm_lock) validatePnpmEnrollment(repository, errors);
 	const baseRoot = resolve(baseDir);
 	const headRoot = resolve(headDir);
 	const base = inventory(baseRoot);
@@ -600,10 +816,15 @@ export function classifyDependabotUpdate({ baseDir, headDir, policy = {} }) {
 	if (! ecosystem) {
 		errors.push({ code: 'no_supported_update', message: 'No supported dependency update was found.' });
 	}
+	if (ecosystem === 'npm' && base.has(PNPM_LOCKFILE) && ! normalizedPolicy.sync_pnpm_lock) {
+		errors.push({ code: 'pnpm_lock_policy_required', path: PNPM_LOCKFILE, message: 'An npm update in a dual-lock repository requires synchronized pnpm lock policy.' });
+	}
 
 	if (ecosystem) {
+		const allowed = new Set(ALLOWED_FILES[ecosystem]);
+		if (ecosystem === 'npm' && normalizedPolicy.sync_pnpm_lock) allowed.add(PNPM_LOCKFILE);
 		for (const path of changes) {
-			if (! ALLOWED_FILES[ecosystem].has(path)) {
+			if (! allowed.has(path)) {
 				const protectedPath = PROTECTED_PATHS.some((prefix) => path === prefix || path.startsWith(prefix));
 				errors.push({
 					code: protectedPath ? 'protected_path_changed' : 'unexpected_path_changed',
@@ -630,17 +851,48 @@ export function classifyDependabotUpdate({ baseDir, headDir, policy = {} }) {
 	};
 }
 
+function validatePnpmEnrollment(repository, errors) {
+	if (typeof repository !== 'string' || ! /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository)) {
+		errors.push({ code: 'invalid_pnpm_enrollment', message: 'Synchronized pnpm policy requires an explicit repository identity.' });
+		return;
+	}
+	let inventory;
+	let toolchain;
+	try {
+		inventory = JSON.parse(readFileSync(join(standardRoot, 'portfolio/plugins.json'), 'utf8'));
+		toolchain = JSON.parse(readFileSync(join(standardRoot, 'tools/pnpm/package.json'), 'utf8'));
+	} catch {
+		errors.push({ code: 'invalid_pnpm_enrollment', message: 'Synchronized pnpm policy could not load the central inventory and toolchain.' });
+		return;
+	}
+	const targets = inventory.repositories?.filter((target) => target.repository === repository) ?? [];
+	if (targets.length !== 1) {
+		errors.push({ code: 'invalid_pnpm_enrollment', message: `${repository} must have exactly one central inventory entry.` });
+		return;
+	}
+	const node = targets[0].checks?.node;
+	if (! node?.pnpm || node.pnpm !== toolchain.dependencies?.pnpm) {
+		errors.push({ code: 'invalid_pnpm_enrollment', message: `${repository} must pin the exact central pnpm toolchain before synchronized lock classification.` });
+		return;
+	}
+	const files = new Set(node.files?.map(({ path }) => path) ?? []);
+	for (const path of ['package-lock.json', PNPM_LOCKFILE]) {
+		if (! files.has(path)) errors.push({ code: 'invalid_pnpm_enrollment', path, message: `${repository} must centrally hash ${path} before synchronized lock classification.` });
+	}
+}
+
 function parseArguments(argv) {
 	const result = { policy: {} };
 	for (let index = 0; index < argv.length; index += 2) {
 		const flag = argv[index];
 		const value = argv[index + 1];
-		if (! value || ! ['--base-dir', '--head-dir', '--policy'].includes(flag)) {
-			throw new Error('Usage: classify-dependabot-update.mjs --base-dir PATH --head-dir PATH [--policy FILE]');
+		if (! value || ! ['--base-dir', '--head-dir', '--policy', '--repository'].includes(flag)) {
+			throw new Error('Usage: classify-dependabot-update.mjs --base-dir PATH --head-dir PATH [--policy FILE] [--repository OWNER/REPOSITORY]');
 		}
 		if (flag === '--base-dir') result.baseDir = value;
 		if (flag === '--head-dir') result.headDir = value;
 		if (flag === '--policy') result.policy = JSON.parse(readFileSync(value, 'utf8'));
+		if (flag === '--repository') result.repository = value;
 	}
 	if (! result.baseDir || ! result.headDir) throw new Error('Both --base-dir and --head-dir are required.');
 	return result;
@@ -652,7 +904,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 		process.stdout.write(`${JSON.stringify(evidence, null, 2)}\n`);
 		process.exitCode = evidence.decision === 'allow' ? 0 : 1;
 	} catch (error) {
-		process.stdout.write(`${JSON.stringify({ schema_version: 1, decision: 'deny', class: 'dependabot-development-dependency', ecosystem: null, policy: { allow_minor: false }, changed_files: [], updates: [], reasons: [{ code: 'classifier_error', message: error.message }] }, null, 2)}\n`);
+		process.stdout.write(`${JSON.stringify({ schema_version: 1, decision: 'deny', class: 'dependabot-development-dependency', ecosystem: null, policy: { allow_minor: false, sync_pnpm_lock: false }, changed_files: [], updates: [], reasons: [{ code: 'classifier_error', message: error.message }] }, null, 2)}\n`);
 		process.exitCode = 2;
 	}
 }

@@ -1,0 +1,12 @@
+{
+  "name": "portfolio-pnpm-toolchain",
+  "private": true,
+  "version": "1.0.0",
+  "license": "GPL-2.0-or-later",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "pnpm": "12.26.0"
+  }
+}

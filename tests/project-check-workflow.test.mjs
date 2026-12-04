@@ -8,6 +8,14 @@ const releaseChecks = release.slice(release.indexOf('\n  checks:'), release.inde
 const releaseArtifact = release.slice(release.indexOf('\n  artifact:'), release.indexOf('\n  publish:'));
 const releasePublish = release.slice(release.indexOf('\n  publish:'));
 
+function workflowStep(workflow, name) {
+  const marker = `\n      - name: ${name}\n`;
+  const start = workflow.indexOf(marker);
+  assert.notEqual(start, -1, `${name} step is missing`);
+  const end = workflow.indexOf('\n      - name:', start + marker.length);
+  return workflow.slice(start, end === -1 ? workflow.length : end);
+}
+
 test('CI project matrix comes only from immutable central policy', () => {
   assert.match(ci, /project-check-policy\.mjs --repository "\$\{TARGET_REPOSITORY\}" --project-root \. >> "\$\{GITHUB_OUTPUT\}"/u);
   assert.match(ci, /matrix: \$\{\{ fromJSON\(needs\.metadata\.outputs\.project-check-matrix\) \}\}/u);
@@ -38,11 +46,24 @@ test('repositories without an enrolled project suite retain a successful explici
 });
 
 test('Node assets require an exact lockfile, disabled lifecycle scripts, and a fixed approved script', () => {
-  for (const workflow of [ci, release]) {
-    assert.match(workflow, /test "\$\{NODE_BUILD_SCRIPT\}" = 'build:check'/u);
-    assert.match(workflow, /project-check-policy\.mjs[^\n]+--mode verify/u);
-    assert.match(workflow, /npm ci --ignore-scripts/u);
-    assert.match(workflow, /npm run-script "\$\{NODE_BUILD_SCRIPT\}"/u);
+  for (const [step, pnpmSource] of [
+    [workflowStep(ci, 'Verify deterministic generated assets'), 'matrix.pnpm'],
+    [workflowStep(release, 'Verify deterministic generated assets'), 'steps.project-policy.outputs.node_pnpm_version'],
+  ]) {
+    assert.match(step, /test "\$\{NODE_BUILD_SCRIPT\}" = 'build:check'/u);
+    assert.match(step, /project-check-policy\.mjs[^\n]+--mode verify/u);
+    assert.match(step, new RegExp(`PNPM_VERSION: \\$\\{\\{ ${pnpmSource.replaceAll('.', '\\.')} \\}\\}`, 'u'));
+    assert.match(step, /if \[\[ -n "\$\{PNPM_VERSION\}" \]\]; then/u);
+    assert.match(step, /test "\$\{PNPM_VERSION\}" = '12\.26\.0'/u);
+    assert.match(step, /npm ci --ignore-scripts --prefix \.portfolio-standard\/tools\/pnpm/u);
+    assert.match(step, /test "\$\(node \.portfolio-standard\/tools\/pnpm\/node_modules\/pnpm\/bin\/pnpm\.mjs --version\)" = "\$\{PNPM_VERSION\}"/u);
+    assert.match(step, /pnpm\.mjs --pm-on-fail=ignore with current install --frozen-lockfile/u);
+    const toolInstall = step.indexOf('npm ci --ignore-scripts --prefix .portfolio-standard/tools/pnpm');
+    const pnpmInstall = step.indexOf('with current install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --ignore-workspace');
+    const cleanDiff = step.indexOf('git diff --exit-code');
+    const canonicalInstall = step.lastIndexOf('\n          npm ci --ignore-scripts\n');
+    assert.ok(toolInstall < pnpmInstall && pnpmInstall < cleanDiff && cleanDiff < canonicalInstall);
+    assert.match(step, /npm run-script "\$\{NODE_BUILD_SCRIPT\}"/u);
   }
 });
 

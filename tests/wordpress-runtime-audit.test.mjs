@@ -23,7 +23,7 @@ function runtimeFixture() {
         'node_modules/got': { version: '11.8.6' },
         'node_modules/cacheable-request': { version: '7.0.4' },
         'node_modules/express': { version: '4.22.3' },
-        'node_modules/fast-xml-parser': { version: '5.12.0' },
+        'node_modules/fast-xml-parser': { version: '5.12.1' },
         'node_modules/fast-uri': { version: '3.1.9' },
         'node_modules/glob': { version: '14.0.7' },
         'node_modules/http-cache-semantics': { version: '4.3.0' },

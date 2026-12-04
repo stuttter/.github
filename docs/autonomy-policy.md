@@ -84,6 +84,29 @@ requires an existing Composer package to retain its canonical GitHub repository.
 New transitive packages and repository migrations stop for review until an
 independent registry-attestation gate is available.
 
+An npm repository that intentionally commits a pnpm lockfile may opt in to the
+additional `sync_pnpm_lock` policy. The central inventory must pin the exact
+supported pnpm release and hash both lockfiles. Every classifier entry point
+requires a trusted repository identity and verifies that inventory enrollment
+before enabling the policy. Any npm update in a repository that already commits
+`pnpm-lock.yaml` is denied unless this synchronized policy is enabled. The
+classifier then requires
+`pnpm-lock.yaml` to be the byte-exact transformation implied by each existing
+transitive npm package version and integrity change. Direct dependency updates
+remain outside this guarded policy because pnpm importer constraints require a
+separate manifest-aware review. A stale pnpm lock, an unrelated metadata
+refresh, an added package record, or any ambiguous mapping fails closed.
+Enrolled pnpm locks must use the exact canonical top-level layout for lockfile
+version, settings, importers, packages, and snapshots. Overrides, patched
+dependencies, aliases, tags, directives, and any additional top-level syntax
+require a separate review. Lockfiles must also use LF line endings without
+control characters, alternate YAML line separators, byte-order marks, or
+invalid UTF-8.
+Reusable CI installs the pinned central pnpm toolchain with lifecycle scripts,
+pnpmfile hooks, and workspace discovery disabled, performs a frozen pnpm
+install, then replaces that installation with the canonical npm clean install
+before building the public assets.
+
 ## Draft-to-ready transition
 
 AI-authored implementation begins as a draft pull request. Automation may mark

@@ -265,12 +265,20 @@ jobs:
         if: ${{ matrix.kind == 'node-assets' }}
         env:
           NODE_BUILD_SCRIPT: ${{ matrix.script }}
+          PNPM_VERSION: ${{ matrix.pnpm }}
           TARGET_REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
           test "${NODE_BUILD_SCRIPT}" = 'build:check'
           node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify
+          if [[ -n "${PNPM_VERSION}" ]]; then
+            test "${PNPM_VERSION}" = '12.26.0'
+            npm ci --ignore-scripts --prefix .portfolio-standard/tools/pnpm
+            test "$(node .portfolio-standard/tools/pnpm/node_modules/pnpm/bin/pnpm.mjs --version)" = "${PNPM_VERSION}"
+            node .portfolio-standard/tools/pnpm/node_modules/pnpm/bin/pnpm.mjs --pm-on-fail=ignore with current install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --ignore-workspace
+            git diff --exit-code
+          fi
           npm ci --ignore-scripts
           node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify
           npm run-script "${NODE_BUILD_SCRIPT}"

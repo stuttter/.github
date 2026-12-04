@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -16,18 +16,26 @@ function writeJson(path, value) {
 	writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function scenario(ecosystem, mutate) {
+function scenario(ecosystem, mutate, { includePnpm = false } = {}) {
 	const root = mkdtempSync(join(tmpdir(), `dependabot-${ecosystem}-`));
 	const baseDir = join(root, 'base');
 	const headDir = join(root, 'head');
 	cpSync(join(fixtures, ecosystem, 'base'), baseDir, { recursive: true });
 	cpSync(baseDir, headDir, { recursive: true });
+	if (ecosystem === 'npm' && ! includePnpm) {
+		rmSync(join(baseDir, 'pnpm-lock.yaml'), { force: true });
+		rmSync(join(headDir, 'pnpm-lock.yaml'), { force: true });
+	}
 	mutate(headDir, baseDir);
 	return {
 		baseDir,
 		headDir,
 		cleanup: () => rmSync(root, { recursive: true, force: true }),
 	};
+}
+
+function pnpmScenario(mutate) {
+	return scenario('npm', mutate, { includePnpm: true });
 }
 
 function npmUpdate(headDir, version) {
@@ -41,6 +49,37 @@ function npmUpdate(headDir, version) {
 	lock.packages['node_modules/example-linter'].resolved = `https://registry.npmjs.org/example-linter/-/example-linter-${version}.tgz`;
 	writeJson(manifestPath, manifest);
 	writeJson(lockPath, lock);
+}
+
+function npmTransitiveUpdate(headDir, version) {
+	const lockPath = join(headDir, 'package-lock.json');
+	const lock = json(lockPath);
+	const beforeIntegrity = lock.packages['node_modules/example-parser'].integrity;
+	const afterIntegrity = `sha512-${Buffer.alloc(64, 1).toString('base64')}`;
+	lock.packages['node_modules/example-parser'].version = version;
+	lock.packages['node_modules/example-parser'].resolved = `https://registry.npmjs.org/example-parser/-/example-parser-${version}.tgz`;
+	lock.packages['node_modules/example-parser'].integrity = afterIntegrity;
+	writeJson(lockPath, lock);
+	return { beforeIntegrity, afterIntegrity };
+}
+
+function escapeRegExp(value) {
+	return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function pnpmUpdate(headDir, name, from, to, beforeIntegrity = null, afterIntegrity = null) {
+	const path = join(headDir, 'pnpm-lock.yaml');
+	let lock = readFileSync(path, 'utf8');
+	const identity = `${name}@${from}`;
+	const identityPattern = new RegExp(`(^|[\\s('"])${escapeRegExp(identity)}(?=[:()\\s'"]|$)`, 'gmu');
+	lock = lock.replace(identityPattern, (match, boundary) => `${boundary}${name}@${to}`);
+	const keys = [name, `'${name}'`, `\"${name}\"`].map(escapeRegExp).join('|');
+	const referencePattern = new RegExp(`^([ \\t]*(?:${keys}):[ \\t]+)${escapeRegExp(from)}(?=$|[ \\t(])`, 'gmu');
+	lock = lock.replace(referencePattern, (match, prefix) => `${prefix}${to}`);
+	if (beforeIntegrity !== null && beforeIntegrity !== afterIntegrity) {
+		lock = lock.replace(beforeIntegrity, afterIntegrity);
+	}
+	writeFileSync(path, lock);
 }
 
 function composerUpdate(headDir, version) {
@@ -90,6 +129,14 @@ function codes(evidence) {
 	return evidence.reasons.map(({ code }) => code);
 }
 
+function classifyPnpm(fixture, policy = {}) {
+	return classifyDependabotUpdate({
+		...fixture,
+		repository: 'JJJ/post-type-switcher',
+		policy: { ...policy, sync_pnpm_lock: true },
+	});
+}
+
 test('allows a bounded npm development patch and emits stable evidence', () => {
 	const fixture = scenario('npm', (head) => npmUpdate(head, '2.3.5'));
 	try {
@@ -99,6 +146,334 @@ test('allows a bounded npm development patch and emits stable evidence', () => {
 		assert.deepEqual(result.changed_files, ['package-lock.json', 'package.json']);
 		assert.deepEqual(result.updates, [{ name: 'example-linter', from: '2.3.4', to: '2.3.5', level: 'patch', direct: true }]);
 		assert.deepEqual(result.reasons, []);
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('allows only the exact synchronized pnpm lock under explicit policy', () => {
+	const fixture = pnpmScenario((head) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const denied = classifyDependabotUpdate(fixture);
+		assert.equal(denied.decision, 'deny');
+		assert.ok(codes(denied).includes('unexpected_path_changed'));
+
+		const missingEnrollment = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+		assert.equal(missingEnrollment.decision, 'deny');
+		assert.ok(codes(missingEnrollment).includes('invalid_pnpm_enrollment'));
+		const allowed = classifyPnpm(fixture);
+		assert.equal(allowed.decision, 'allow');
+		assert.deepEqual(allowed.changed_files, ['package-lock.json', 'pnpm-lock.yaml']);
+		const synchronized = readFileSync(join(fixture.headDir, 'pnpm-lock.yaml'), 'utf8');
+		assert.match(synchronized, /nested-example-parser@1\.1\.0/u);
+		assert.match(synchronized, /example-parser@1\.1\.0-rc\.1/u);
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects pnpm drift in overlapping package names and prerelease identities', () => {
+	for (const [before, after] of [
+		['nested-example-parser@1.1.0', 'nested-example-parser@1.1.1'],
+		['example-parser@1.1.0-rc.1', 'example-parser@1.1.1-rc.1'],
+	]) {
+		const fixture = pnpmScenario((head) => {
+			const integrity = npmTransitiveUpdate(head, '1.1.1');
+			pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+			const path = join(head, 'pnpm-lock.yaml');
+			writeFileSync(path, readFileSync(path, 'utf8').replaceAll(before, after));
+		});
+		try {
+			const result = classifyPnpm(fixture);
+			assert.equal(result.decision, 'deny');
+			assert.ok(codes(result).includes('pnpm_lock_mismatch'));
+		} finally {
+			fixture.cleanup();
+		}
+	}
+});
+
+test('rejects a partial npm update when the prior package version remains', () => {
+	const fixture = pnpmScenario((head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'package-lock.json');
+			const lock = json(path);
+			lock.packages['node_modules/example-linter/node_modules/example-parser'] = {
+				...lock.packages['node_modules/example-parser'],
+			};
+			writeJson(path, lock);
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_partial_update'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects synchronized updates with unmapped npm record changes', () => {
+	for (const recordChange of [
+		{ dependencies: { 'example-linter': '2.3.4' } },
+		{ engines: { node: '>=20' }, peerDependencies: { 'example-linter': '^2.3.4' } },
+	]) {
+		const fixture = pnpmScenario((head) => {
+			const integrity = npmTransitiveUpdate(head, '1.1.1');
+			const path = join(head, 'package-lock.json');
+			const lock = json(path);
+			Object.assign(lock.packages['node_modules/example-parser'], recordChange);
+			writeJson(path, lock);
+			pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		});
+		try {
+			const result = classifyPnpm(fixture);
+			assert.equal(result.decision, 'deny');
+			assert.ok(codes(result).includes('pnpm_lock_unmapped_record_change'));
+		} finally {
+			fixture.cleanup();
+		}
+	}
+});
+
+test('allows package license metadata that does not alter the synchronized graph', () => {
+	const fixture = pnpmScenario((head) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		const path = join(head, 'package-lock.json');
+		const lock = json(path);
+		lock.packages['node_modules/example-parser'].license = 'MIT';
+		writeJson(path, lock);
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		assert.equal(classifyPnpm(fixture).decision, 'allow');
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects duplicate npm paths moving through one pnpm identity', () => {
+	const fixture = pnpmScenario((head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'package-lock.json');
+			const lock = json(path);
+			lock.packages['node_modules/example-linter/node_modules/example-parser'] = {
+				...lock.packages['node_modules/example-parser'],
+			};
+			writeJson(path, lock);
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		const path = join(head, 'package-lock.json');
+		const lock = json(path);
+		Object.assign(lock.packages['node_modules/example-linter/node_modules/example-parser'], lock.packages['node_modules/example-parser']);
+		writeJson(path, lock);
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_ambiguous_update'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects every pnpm override or patch section declaration', () => {
+	for (const addSection of [
+		(lock) => lock.replace('\npackages:\n', '\noverrides:\n  example-linter>example-parser: 1.1.0\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\noverrides: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', "\n'overrides':\n  example-parser@<1.1.0: 1.1.0\n\npackages:\n"),
+		(lock) => lock.replace('\npackages:\n', '\noverrides: \n# pinned:\n  example-linter>example-parser: 1.1.0\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\noverrides: {}\n\npackages:\n'),
+		(lock) => lock.concat('\n"patchedDependencies":\n  example-parser@1.1.0: patches/example-parser.patch\n'),
+		(lock) => lock.replace('\npackages:\n', '\n? overrides\n: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\n!!str overrides: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\n&override-key overrides: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\n"\\x6Fverrides": {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.concat('\n"patched\\u0044ependencies":\n  example-parser@1.1.1: patches/example-parser.patch\n'),
+		...['\r', '\u0080', '\u0085', '\u009F', '\u2028', '\u2029', '\uFEFF'].map((separator) => (lock) => lock.replace(
+			'  excludeLinksFromLockfile: false',
+			`  excludeLinksFromLockfile: false${separator}overrides:${separator}  example-parser: 1.1.0`,
+		)),
+		(lock) => `%YAML 1.2\n---\n${lock}`,
+		(lock) => lock.replace('\npackages:\n', '\ncatalogs: {}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\nsettings:\n  autoInstallPeers: true\n\npackages:\n'),
+	]) {
+		const fixture = pnpmScenario((head, base) => {
+			for (const root of [base, head]) {
+				const path = join(root, 'pnpm-lock.yaml');
+				writeFileSync(path, addSection(readFileSync(path, 'utf8')));
+			}
+			const integrity = npmTransitiveUpdate(head, '1.1.1');
+			pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		});
+		try {
+			const result = classifyPnpm(fixture);
+			assert.equal(result.decision, 'deny');
+			assert.ok(codes(result).some((code) => [
+				'pnpm_lock_unsupported_section',
+				'pnpm_lock_noncanonical_character',
+			].includes(code)));
+		} finally {
+			fixture.cleanup();
+		}
+	}
+});
+
+test('rejects pnpm locks that are not valid UTF-8', () => {
+	const fixture = pnpmScenario((head, base) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		for (const root of [base, head]) {
+			appendFileSync(join(root, 'pnpm-lock.yaml'), Buffer.from([0x80]));
+		}
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('invalid_lockfile'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects a leading byte-order mark in the updated pnpm lock', () => {
+	const fixture = pnpmScenario((head) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		const path = join(head, 'pnpm-lock.yaml');
+		writeFileSync(path, Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), readFileSync(path)]));
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_noncanonical_character'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects a partial pnpm update when an npm alias retains the prior version', () => {
+	const fixture = pnpmScenario((head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'package-lock.json');
+			const lock = json(path);
+			lock.packages['node_modules/example-linter'].dependencies['example-parser-alias'] = 'npm:example-parser@1.1.0';
+			lock.packages['node_modules/example-parser-alias'] = {
+				...lock.packages['node_modules/example-parser'],
+				name: 'example-parser',
+			};
+			writeJson(path, lock);
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_partial_update'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects a stale package identity in a peer-suffixed importer', () => {
+	const fixture = pnpmScenario((head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'pnpm-lock.yaml');
+			writeFileSync(path, readFileSync(path, 'utf8').replace('        version: 2.3.4', '        version: 2.3.4(example-parser@1.1.0)'));
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		const path = join(head, 'pnpm-lock.yaml');
+		writeFileSync(path, readFileSync(path, 'utf8').replace('version: 2.3.4(example-parser@1.1.1)', 'version: 2.3.4(example-parser@1.1.0)'));
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_stale_identity'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('pnpm synchronization fails closed for direct dependencies that also have transitive references', () => {
+	const fixture = pnpmScenario((head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'pnpm-lock.yaml');
+			writeFileSync(path, readFileSync(path, 'utf8').replace('  example-parser@1.1.0: {}', '  example-parser@1.1.0:\n    dependencies:\n      example-linter: 2.3.4'));
+		}
+		npmUpdate(head, '2.3.5');
+		pnpmUpdate(head, 'example-linter', '2.3.4', '2.3.5');
+	});
+	try {
+		const result = classifyPnpm(fixture, { allow_minor: true });
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_direct_update_unsupported'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('requires pnpm synchronization and rejects unrelated pnpm lock drift', () => {
+	const stale = pnpmScenario((head) => npmTransitiveUpdate(head, '1.1.1'));
+	const drifted = pnpmScenario((head) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		const path = join(head, 'pnpm-lock.yaml');
+		writeFileSync(path, readFileSync(path, 'utf8').replace('  example-parser@1.1.1: {}', '  example-parser@1.1.1:\n    deprecated: unrelated'));
+	});
+	try {
+		const withoutPolicy = classifyDependabotUpdate(stale);
+		assert.equal(withoutPolicy.decision, 'deny');
+		assert.ok(codes(withoutPolicy).includes('pnpm_lock_policy_required'));
+		for (const fixture of [stale, drifted]) {
+			const result = classifyPnpm(fixture);
+			assert.equal(result.decision, 'deny');
+			assert.ok(codes(result).includes('pnpm_lock_mismatch'));
+		}
+	} finally {
+		stale.cleanup();
+		drifted.cleanup();
+	}
+});
+
+test('requires the npm integrity transition to match the synchronized pnpm record', () => {
+	const fixture = pnpmScenario((head) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		assert.equal(classifyPnpm(fixture).decision, 'allow');
+		const path = join(fixture.headDir, 'pnpm-lock.yaml');
+		writeFileSync(path, readFileSync(path, 'utf8').replace('sha512-AQ', 'sha512-Ag'));
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_mismatch'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects a pnpm version transition that reuses the prior integrity', () => {
+	const fixture = pnpmScenario((head) => {
+		const lockPath = join(head, 'package-lock.json');
+		const beforeIntegrity = json(lockPath).packages['node_modules/example-parser'].integrity;
+		npmTransitiveUpdate(head, '1.1.1');
+		const lock = json(lockPath);
+		lock.packages['node_modules/example-parser'].integrity = beforeIntegrity;
+		writeJson(lockPath, lock);
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_reused_integrity'));
 	} finally {
 		fixture.cleanup();
 	}
@@ -1145,6 +1520,32 @@ test('CLI emits JSON evidence and uses allow/deny exit statuses', () => {
 			'--base-dir', fixture.baseDir,
 			'--head-dir', fixture.headDir,
 		], { encoding: 'utf8' });
+		assert.equal(command.status, 0, command.stderr);
+		assert.equal(JSON.parse(command.stdout).decision, 'allow');
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('CLI applies the explicit synchronized pnpm policy fixture', () => {
+	const fixture = pnpmScenario((head) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+	});
+	try {
+		const argumentsList = [
+			resolve('scripts/classify-dependabot-update.mjs'),
+			'--base-dir', fixture.baseDir,
+			'--head-dir', fixture.headDir,
+			'--policy', join(fixtures, 'allow-minor-pnpm.json'),
+		];
+		const missingEnrollment = spawnSync(process.execPath, argumentsList, { encoding: 'utf8' });
+		assert.equal(missingEnrollment.status, 1);
+		assert.equal(JSON.parse(missingEnrollment.stdout).reasons[0].code, 'invalid_pnpm_enrollment');
+		const wrongEnrollment = spawnSync(process.execPath, [...argumentsList, '--repository', 'stuttter/wp-user-groups'], { encoding: 'utf8' });
+		assert.equal(wrongEnrollment.status, 1);
+		assert.equal(JSON.parse(wrongEnrollment.stdout).reasons[0].code, 'invalid_pnpm_enrollment');
+		const command = spawnSync(process.execPath, [...argumentsList, '--repository', 'JJJ/post-type-switcher'], { encoding: 'utf8' });
 		assert.equal(command.status, 0, command.stderr);
 		assert.equal(JSON.parse(command.stdout).decision, 'allow');
 	} finally {

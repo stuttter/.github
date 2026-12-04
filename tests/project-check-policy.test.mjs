@@ -164,6 +164,7 @@ test('Node command grammar accepts the locked WordPress Scripts build contract',
   ];
   const node = {
     version: '22',
+    pnpm: '12.26.0',
     script: 'build:check',
     scripts: {
       build: 'wp-scripts build && node bin/move-build.mjs',
@@ -175,6 +176,10 @@ test('Node command grammar accepts the locked WordPress Scripts build contract',
   };
 
   assert.deepEqual(validateProjectChecks({ phpunit: false, node }), []);
+  const policy = resolveProjectCheckPolicy({ repositories: [target('example/dual-lock', { phpunit: false, node })] }, 'example/dual-lock');
+  assert.equal(policy.matrix.include[0].pnpm, '12.26.0');
+  assert.match(validateProjectChecks({ phpunit: false, node: { ...node, pnpm: '12.27.0' } }).join('\n'), /node\.pnpm is unsupported/u);
+  assert.match(validateProjectChecks({ phpunit: false, node: { ...node, files: node.files.filter(({ path }) => path !== 'pnpm-lock.yaml') } }).join('\n'), /must hash pnpm-lock\.yaml/u);
 });
 
 test('live-smoke profile requires hashes for both entry points and helpers', () => {
@@ -351,7 +356,7 @@ test('CLI loads its adjacent immutable inventory and emits exact GitHub outputs'
   const success = spawnSync(process.execPath, [join(standard, 'scripts/project-check-policy.mjs'), '--repository', 'example/cli', '--project-root', root], { cwd: root, encoding: 'utf8' });
   assert.equal(success.status, 0, success.stderr);
   const expectedMatrix = resolveProjectCheckPolicy({ repositories: [target('example/cli', { phpunit: phpunitContract() })] }, 'example/cli').matrix;
-  assert.equal(success.stdout, `matrix=${JSON.stringify(expectedMatrix)}\nnode_enabled=false\nnode_version=\nnode_script=\nphpunit_enabled=true\nphpunit_config=phpunit.xml.dist\n`);
+  assert.equal(success.stdout, `matrix=${JSON.stringify(expectedMatrix)}\nnode_enabled=false\nnode_version=\nnode_pnpm_version=\nnode_script=\nphpunit_enabled=true\nphpunit_config=phpunit.xml.dist\n`);
 
   const missingRoot = spawnSync(process.execPath, [join(standard, 'scripts/project-check-policy.mjs'), '--repository', 'example/cli'], { cwd: root, encoding: 'utf8' });
   assert.equal(missingRoot.status, 2);

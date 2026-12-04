@@ -15,7 +15,7 @@ const expectedVersions = {
   got: '11.8.6',
   'cacheable-request': '7.0.4',
   express: '4.22.3',
-  'fast-xml-parser': '5.12.0',
+  'fast-xml-parser': '5.12.1',
   'fast-uri': '3.1.9',
   glob: '14.0.7',
   'http-cache-semantics': '4.3.0',

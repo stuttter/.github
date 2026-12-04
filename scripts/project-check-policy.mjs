@@ -8,6 +8,7 @@ import { validateCompatibilityBaseline } from './compatibility-policy.mjs';
 
 const scriptRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const supportedNodeVersions = new Set(['22', '24']);
+const supportedPnpmVersions = new Set(['12.26.0']);
 const supportedNodeScripts = new Set(['build:check']);
 const dormantPhpcsContractPaths = new Set([
   '.phpcs.xml',
@@ -134,8 +135,9 @@ export function validateProjectChecks(checks, context = 'checks', multisite = fa
     if (!checks.node || typeof checks.node !== 'object' || Array.isArray(checks.node)) {
       errors.push(`${context}.node must be an object.`);
     } else {
-      for (const key of Object.keys(checks.node)) if (!['version', 'script', 'scripts', 'files'].includes(key)) errors.push(`${context}.node has unsupported key ${key}.`);
+      for (const key of Object.keys(checks.node)) if (!['version', 'pnpm', 'script', 'scripts', 'files'].includes(key)) errors.push(`${context}.node has unsupported key ${key}.`);
       if (!supportedNodeVersions.has(checks.node.version)) errors.push(`${context}.node.version is unsupported.`);
+      if (checks.node.pnpm !== undefined && !supportedPnpmVersions.has(checks.node.pnpm)) errors.push(`${context}.node.pnpm is unsupported.`);
       if (!supportedNodeScripts.has(checks.node.script)) errors.push(`${context}.node.script is unsupported.`);
       if (!checks.node.scripts || typeof checks.node.scripts !== 'object' || Array.isArray(checks.node.scripts)) {
         errors.push(`${context}.node.scripts must be an object.`);
@@ -154,6 +156,7 @@ export function validateProjectChecks(checks, context = 'checks', multisite = fa
       errors.push(...validateFiles(checks.node.files, `${context}.node.files`, safeNodeContractPath));
       const paths = Array.isArray(checks.node.files) ? checks.node.files.map((file) => file?.path) : [];
       for (const manifest of ['package.json', 'package-lock.json']) if (!paths.includes(manifest)) errors.push(`${context}.node.files must hash ${manifest}.`);
+      if (checks.node.pnpm && !paths.includes('pnpm-lock.yaml')) errors.push(`${context}.node.files must hash pnpm-lock.yaml when a pnpm version is pinned.`);
       const aliases = new Set(Object.keys(checks.node.scripts ?? {}));
       for (const [name, command] of Object.entries(checks.node.scripts ?? {})) {
         if (typeof command !== 'string') continue;
@@ -253,6 +256,7 @@ export function validateInstalledPhpunit(root) {
 export function validateNodeProject(root, contract) {
   const packagePath = regularContainedFile(root, 'package.json', 'Centrally enrolled Node check');
   regularContainedFile(root, 'package-lock.json', 'Centrally enrolled Node check');
+  if (contract.pnpm) regularContainedFile(root, 'pnpm-lock.yaml', 'Centrally enrolled Node check');
   const packageJson = parseJsonFile(packagePath, 'Centrally enrolled Node package.json');
   const actualScripts = packageJson?.scripts;
   if (!actualScripts || typeof actualScripts !== 'object' || Array.isArray(actualScripts)) throw new Error('Centrally enrolled Node check requires a package scripts object.');
@@ -290,10 +294,10 @@ export function resolveProjectCheckPolicy(inventory, repository) {
 
   const checks = target.checks;
   const include = [];
-  if (checks.phpunit !== false) include.push({ name: `Minimum PHP ${target.manifest.minimum_php} tests`, kind: 'minimum-php', php: target.manifest.minimum_php, node: '', script: '', config: checks.phpunit.config });
-  if (checks.node) include.push({ name: `Node ${checks.node.version} generated assets`, kind: 'node-assets', php: '', node: checks.node.version, script: checks.node.script, config: '' });
-  for (const [mode, label] of [['single_site', 'Single-site smoke'], ['multisite', 'Multisite smoke']]) if (checks.smoke?.[mode]) include.push({ name: label, kind: 'live-smoke', php: '', node: '', script: checks.smoke[mode], config: '' });
-  if (include.length === 0) include.push({ name: 'No enrolled project-specific checks', kind: 'none', php: '', node: '', script: '', config: '' });
+  if (checks.phpunit !== false) include.push({ name: `Minimum PHP ${target.manifest.minimum_php} tests`, kind: 'minimum-php', php: target.manifest.minimum_php, node: '', pnpm: '', script: '', config: checks.phpunit.config });
+  if (checks.node) include.push({ name: `Node ${checks.node.version} generated assets`, kind: 'node-assets', php: '', node: checks.node.version, pnpm: checks.node.pnpm ?? '', script: checks.node.script, config: '' });
+  for (const [mode, label] of [['single_site', 'Single-site smoke'], ['multisite', 'Multisite smoke']]) if (checks.smoke?.[mode]) include.push({ name: label, kind: 'live-smoke', php: '', node: '', pnpm: '', script: checks.smoke[mode], config: '' });
+  if (include.length === 0) include.push({ name: 'No enrolled project-specific checks', kind: 'none', php: '', node: '', pnpm: '', script: '', config: '' });
   return { matrix: { include }, node: checks.node ?? null, phpunit: checks.phpunit === false ? null : checks.phpunit };
 }
 
@@ -320,6 +324,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
       process.stdout.write(`matrix=${JSON.stringify(policy.matrix)}\n`);
       process.stdout.write(`node_enabled=${policy.node ? 'true' : 'false'}\n`);
       process.stdout.write(`node_version=${policy.node?.version ?? ''}\n`);
+      process.stdout.write(`node_pnpm_version=${policy.node?.pnpm ?? ''}\n`);
       process.stdout.write(`node_script=${policy.node?.script ?? ''}\n`);
       process.stdout.write(`phpunit_enabled=${policy.phpunit ? 'true' : 'false'}\n`);
       process.stdout.write(`phpunit_config=${policy.phpunit?.config ?? ''}\n`);
