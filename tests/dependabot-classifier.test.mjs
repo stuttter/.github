@@ -291,6 +291,11 @@ test('rejects every pnpm override or patch section declaration', () => {
 		(lock) => lock.replace('\npackages:\n', '\noverrides: \n# pinned:\n  example-linter>example-parser: 1.1.0\n\npackages:\n'),
 		(lock) => lock.replace('\npackages:\n', '\noverrides: {}\n\npackages:\n'),
 		(lock) => lock.concat('\n"patchedDependencies":\n  example-parser@1.1.0: patches/example-parser.patch\n'),
+		(lock) => lock.replace('\npackages:\n', '\n? overrides\n: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\n!!str overrides: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\n&override-key overrides: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\n"\\x6Fverrides": {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
+		(lock) => lock.concat('\n"patched\\u0044ependencies":\n  example-parser@1.1.1: patches/example-parser.patch\n'),
 	]) {
 		const fixture = pnpmScenario((head, base) => {
 			for (const root of [base, head]) {

@@ -540,13 +540,16 @@ function replacePnpmSection(source, name, transform, errors) {
 }
 
 function expectedPnpmLock(beforeLock, changes, errors) {
-	if (! beforeLock.startsWith("lockfileVersion: '9.0'\n")) {
-		errors.push({ code: 'invalid_lockfile', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use lockfileVersion 9.0.' });
-		return null;
-	}
-	const unsupportedSection = /^['"]?(overrides|patchedDependencies)['"]?[ \t]*:/gmu.exec(beforeLock);
-	if (unsupportedSection !== null) {
-		errors.push({ code: 'pnpm_lock_unsupported_section', path: PNPM_LOCKFILE, message: `Synchronized pnpm classification does not support a declared ${unsupportedSection[1]} section.` });
+	const topLevelLines = beforeLock.split('\n').filter((line) => line !== '' && ! /^[ \t]/u.test(line));
+	const supportedTopLevelLines = [
+		"lockfileVersion: '9.0'",
+		'settings:',
+		'importers:',
+		'packages:',
+		'snapshots:',
+	];
+	if (! isDeepStrictEqual(topLevelLines, supportedTopLevelLines)) {
+		errors.push({ code: 'pnpm_lock_unsupported_section', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use the exact supported canonical top-level layout without overrides, patches, aliases, tags, directives, or additional sections.' });
 		return null;
 	}
 
