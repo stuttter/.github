@@ -283,26 +283,26 @@ test('rejects duplicate npm paths moving through one pnpm identity', () => {
 	}
 });
 
-test('rejects pnpm rewrites outside package and snapshot records', () => {
-	const fixture = pnpmScenario((head, base) => {
-		for (const root of [base, head]) {
-			const path = join(root, 'pnpm-lock.yaml');
-			const lock = readFileSync(path, 'utf8')
-				.replace('\npackages:\n', '\noverrides:\n  example-parser: 1.1.0\n\npackages:\n')
-				.concat('\npatchedDependencies:\n  example-parser@1.1.0: patches/example-parser.patch\n');
-			writeFileSync(path, lock);
+test('rejects pnpm locks with override or patch sections', () => {
+	for (const addSection of [
+		(lock) => lock.replace('\npackages:\n', '\noverrides:\n  example-linter>example-parser: 1.1.0\n\npackages:\n'),
+		(lock) => lock.concat('\npatchedDependencies:\n  example-parser@1.1.0: patches/example-parser.patch\n'),
+	]) {
+		const fixture = pnpmScenario((head, base) => {
+			for (const root of [base, head]) {
+				const path = join(root, 'pnpm-lock.yaml');
+				writeFileSync(path, addSection(readFileSync(path, 'utf8')));
+			}
+			const integrity = npmTransitiveUpdate(head, '1.1.1');
+			pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		});
+		try {
+			const result = classifyPnpm(fixture);
+			assert.equal(result.decision, 'deny');
+			assert.ok(codes(result).includes('pnpm_lock_unsupported_section'));
+		} finally {
+			fixture.cleanup();
 		}
-		const integrity = npmTransitiveUpdate(head, '1.1.1');
-		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
-	});
-	try {
-		const result = classifyPnpm(fixture);
-		assert.equal(result.decision, 'deny');
-		assert.ok(codes(result).includes('pnpm_lock_mismatch'));
-		assert.ok(codes(result).includes('pnpm_lock_stale_identity'));
-		assert.ok(codes(result).includes('pnpm_lock_stale_reference'));
-	} finally {
-		fixture.cleanup();
 	}
 });
 
