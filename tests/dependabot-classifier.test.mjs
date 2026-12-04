@@ -299,6 +299,28 @@ test('rejects pnpm rewrites outside package and snapshot records', () => {
 		const result = classifyPnpm(fixture);
 		assert.equal(result.decision, 'deny');
 		assert.ok(codes(result).includes('pnpm_lock_mismatch'));
+		assert.ok(codes(result).includes('pnpm_lock_stale_identity'));
+		assert.ok(codes(result).includes('pnpm_lock_stale_reference'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects a stale package identity in a peer-suffixed importer', () => {
+	const fixture = pnpmScenario((head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'pnpm-lock.yaml');
+			writeFileSync(path, readFileSync(path, 'utf8').replace('        version: 2.3.4', '        version: 2.3.4(example-parser@1.1.0)'));
+		}
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		const path = join(head, 'pnpm-lock.yaml');
+		writeFileSync(path, readFileSync(path, 'utf8').replace('version: 2.3.4(example-parser@1.1.1)', 'version: 2.3.4(example-parser@1.1.0)'));
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_stale_identity'));
 	} finally {
 		fixture.cleanup();
 	}

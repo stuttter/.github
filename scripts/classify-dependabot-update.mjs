@@ -576,6 +576,12 @@ function expectedPnpmLock(beforeLock, changes, errors) {
 		if (referenceCount === 0) {
 			errors.push({ code: 'pnpm_lock_missing_reference', dependency: change.name, message: `pnpm-lock.yaml does not reference ${change.name} ${change.from}.` });
 		}
+		if (patternCount(expected, pnpmIdentityPattern(identity)) > 0) {
+			errors.push({ code: 'pnpm_lock_stale_identity', dependency: change.name, message: `pnpm-lock.yaml retains ${identity} outside the synchronized package and snapshot records.` });
+		}
+		if (patternCount(expected, pnpmReferencePattern(change.name, change.from)) > 0) {
+			errors.push({ code: 'pnpm_lock_stale_reference', dependency: change.name, message: `pnpm-lock.yaml retains a ${change.name} ${change.from} reference outside synchronized snapshot dependencies.` });
+		}
 
 		if (! validSha512Integrity(change.beforeIntegrity) || ! validSha512Integrity(change.afterIntegrity)) {
 			errors.push({ code: 'invalid_lockfile', dependency: change.name, message: `npm integrity values for ${change.name} must both be SHA-512 digests before pnpm synchronization.` });
