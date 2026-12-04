@@ -193,7 +193,7 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
   assert.equal(userAvatars.manifest.multisite, true);
   assert.equal(userAvatars.manifest.minimum_php, '7.4');
   assert.equal(userAvatars.manifest.minimum_wordpress, '6.4');
-  assert.equal(userAvatars.manifest.tested_wordpress, '7.1');
+  assert.equal(userAvatars.manifest.tested_wordpress, '7.2');
   assert.equal(userAvatars.manifest.wordpress_org, true);
   assert.equal(userAvatars.manifest.release_branch, 'master');
   assert.deepEqual(userAvatars.manifest.php_matrix, ['7.4', '8.0', '8.2', '8.4']);
@@ -230,7 +230,7 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
   assert.equal(userPreferences.manifest.multisite, true);
   assert.equal(userPreferences.manifest.minimum_php, '7.4');
   assert.equal(userPreferences.manifest.minimum_wordpress, '6.4');
-  assert.equal(userPreferences.manifest.tested_wordpress, '7.1');
+  assert.equal(userPreferences.manifest.tested_wordpress, '7.2');
   assert.equal(userPreferences.manifest.wordpress_org, true);
   assert.equal(userPreferences.manifest.release_branch, 'master');
   assert.deepEqual(userPreferences.manifest.php_matrix, ['7.4', '8.0', '8.2', '8.4']);

@@ -29,7 +29,7 @@ const result = synchronize({
       risk: 'standard',
       minimum_php: '7.4',
       minimum_wordpress: '6.7',
-      tested_wordpress: '7.1',
+      tested_wordpress: '7.2',
       wordpress_org: true,
       multisite: false,
       release_branch: 'main',
