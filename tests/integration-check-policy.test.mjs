@@ -268,3 +268,19 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
     topology: 'single-site',
   });
 });
+
+test('every enabled portfolio repository declares WordPress 7.2 compatibility', () => {
+  const inventory = JSON.parse(readFileSync(new URL('../portfolio/plugins.json', import.meta.url), 'utf8'));
+  const enabled = inventory.repositories.filter(({ enabled: isEnabled }) => isEnabled);
+  const userSignups = enabled.find(({ repository }) => repository === 'stuttter/wp-user-signups');
+  const multiNetwork = enabled.find(({ repository }) => repository === 'stuttter/wp-multi-network');
+
+  assert.equal(enabled.length, 17);
+  assert.deepEqual([...new Set(enabled.map(({ manifest }) => manifest.tested_wordpress))], ['7.2']);
+  assert.deepEqual(userSignups.protection.extra_required_checks, [
+    'WordPress 6.4 / PHP 7.4 / single-site',
+    'WordPress 7.2 / PHP 8.4 / single-site',
+    'WordPress 7.2 / PHP 8.4 / multisite',
+  ]);
+  assert.equal(multiNetwork.manifest.tested_wordpress, '7.2');
+});
