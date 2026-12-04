@@ -46,9 +46,13 @@ function npmUpdate(headDir, version) {
 function npmTransitiveUpdate(headDir, version) {
 	const lockPath = join(headDir, 'package-lock.json');
 	const lock = json(lockPath);
+	const beforeIntegrity = lock.packages['node_modules/example-parser'].integrity;
+	const afterIntegrity = `sha512-${Buffer.alloc(64, 1).toString('base64')}`;
 	lock.packages['node_modules/example-parser'].version = version;
 	lock.packages['node_modules/example-parser'].resolved = `https://registry.npmjs.org/example-parser/-/example-parser-${version}.tgz`;
+	lock.packages['node_modules/example-parser'].integrity = afterIntegrity;
 	writeJson(lockPath, lock);
+	return { beforeIntegrity, afterIntegrity };
 }
 
 function escapeRegExp(value) {
@@ -133,8 +137,8 @@ test('allows a bounded npm development patch and emits stable evidence', () => {
 
 test('allows only the exact synchronized pnpm lock under explicit policy', () => {
 	const fixture = scenario('npm', (head) => {
-		npmTransitiveUpdate(head, '1.1.1');
-		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 	});
 	try {
 		const denied = classifyDependabotUpdate(fixture);
@@ -152,15 +156,40 @@ test('allows only the exact synchronized pnpm lock under explicit policy', () =>
 	}
 });
 
-test('pnpm synchronization fails closed for direct dependency updates', () => {
-	const fixture = scenario('npm', (head) => {
+test('rejects pnpm drift in overlapping package names and prerelease identities', () => {
+	for (const [before, after] of [
+		['nested-example-parser@1.1.0', 'nested-example-parser@1.1.1'],
+		['example-parser@1.1.0-rc.1', 'example-parser@1.1.1-rc.1'],
+	]) {
+		const fixture = scenario('npm', (head) => {
+			const integrity = npmTransitiveUpdate(head, '1.1.1');
+			pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+			const path = join(head, 'pnpm-lock.yaml');
+			writeFileSync(path, readFileSync(path, 'utf8').replaceAll(before, after));
+		});
+		try {
+			const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+			assert.equal(result.decision, 'deny');
+			assert.ok(codes(result).includes('pnpm_lock_mismatch'));
+		} finally {
+			fixture.cleanup();
+		}
+	}
+});
+
+test('pnpm synchronization fails closed for direct dependencies that also have transitive references', () => {
+	const fixture = scenario('npm', (head, base) => {
+		for (const root of [base, head]) {
+			const path = join(root, 'pnpm-lock.yaml');
+			writeFileSync(path, readFileSync(path, 'utf8').replace('  example-parser@1.1.0: {}', '  example-parser@1.1.0:\n    dependencies:\n      example-linter: 2.3.4'));
+		}
 		npmUpdate(head, '2.3.5');
 		pnpmUpdate(head, 'example-linter', '2.3.4', '2.3.5');
 	});
 	try {
 		const result = classifyDependabotUpdate({ ...fixture, policy: { allow_minor: true, sync_pnpm_lock: true } });
 		assert.equal(result.decision, 'deny');
-		assert.ok(codes(result).includes('pnpm_lock_missing_reference'));
+		assert.ok(codes(result).includes('pnpm_direct_update_unsupported'));
 	} finally {
 		fixture.cleanup();
 	}
@@ -169,8 +198,8 @@ test('pnpm synchronization fails closed for direct dependency updates', () => {
 test('requires pnpm synchronization and rejects unrelated pnpm lock drift', () => {
 	const stale = scenario('npm', (head) => npmTransitiveUpdate(head, '1.1.1'));
 	const drifted = scenario('npm', (head) => {
-		npmTransitiveUpdate(head, '1.1.1');
-		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 		const path = join(head, 'pnpm-lock.yaml');
 		writeFileSync(path, readFileSync(path, 'utf8').replace('  example-parser@1.1.1: {}', '  example-parser@1.1.1:\n    deprecated: unrelated'));
 	});
@@ -188,15 +217,8 @@ test('requires pnpm synchronization and rejects unrelated pnpm lock drift', () =
 
 test('requires the npm integrity transition to match the synchronized pnpm record', () => {
 	const fixture = scenario('npm', (head) => {
-		const lockPath = join(head, 'package-lock.json');
-		const lock = json(lockPath);
-		const beforeIntegrity = lock.packages['node_modules/example-parser'].integrity;
-		const afterIntegrity = `sha512-${Buffer.alloc(64, 1).toString('base64')}`;
-		npmTransitiveUpdate(head, '1.1.1');
-		const updated = json(lockPath);
-		updated.packages['node_modules/example-parser'].integrity = afterIntegrity;
-		writeJson(lockPath, updated);
-		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', beforeIntegrity, afterIntegrity);
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 	});
 	try {
 		assert.equal(classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } }).decision, 'allow');
@@ -205,6 +227,25 @@ test('requires the npm integrity transition to match the synchronized pnpm recor
 		const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
 		assert.equal(result.decision, 'deny');
 		assert.ok(codes(result).includes('pnpm_lock_mismatch'));
+	} finally {
+		fixture.cleanup();
+	}
+});
+
+test('rejects a pnpm version transition that reuses the prior integrity', () => {
+	const fixture = scenario('npm', (head) => {
+		const lockPath = join(head, 'package-lock.json');
+		const beforeIntegrity = json(lockPath).packages['node_modules/example-parser'].integrity;
+		npmTransitiveUpdate(head, '1.1.1');
+		const lock = json(lockPath);
+		lock.packages['node_modules/example-parser'].integrity = beforeIntegrity;
+		writeJson(lockPath, lock);
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
+	});
+	try {
+		const result = classifyDependabotUpdate({ ...fixture, policy: { sync_pnpm_lock: true } });
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('pnpm_lock_reused_integrity'));
 	} finally {
 		fixture.cleanup();
 	}
@@ -1260,16 +1301,20 @@ test('CLI emits JSON evidence and uses allow/deny exit statuses', () => {
 
 test('CLI applies the explicit synchronized pnpm policy fixture', () => {
 	const fixture = scenario('npm', (head) => {
-		npmTransitiveUpdate(head, '1.1.1');
-		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1');
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
 	});
 	try {
-		const command = spawnSync(process.execPath, [
+		const argumentsList = [
 			resolve('scripts/classify-dependabot-update.mjs'),
 			'--base-dir', fixture.baseDir,
 			'--head-dir', fixture.headDir,
 			'--policy', join(fixtures, 'allow-minor-pnpm.json'),
-		], { encoding: 'utf8' });
+		];
+		const missingEnrollment = spawnSync(process.execPath, argumentsList, { encoding: 'utf8' });
+		assert.equal(missingEnrollment.status, 2);
+		assert.match(JSON.parse(missingEnrollment.stdout).reasons[0].message, /explicit repository identity/u);
+		const command = spawnSync(process.execPath, [...argumentsList, '--repository', 'JJJ/post-type-switcher'], { encoding: 'utf8' });
 		assert.equal(command.status, 0, command.stderr);
 		assert.equal(JSON.parse(command.stdout).decision, 'allow');
 	} finally {

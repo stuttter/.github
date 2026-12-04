@@ -6,8 +6,10 @@ import {
 	readdirSync,
 	lstatSync,
 } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const standardRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const PROTECTED_PATHS = [
 	'.github/',
@@ -548,22 +550,28 @@ function expectedPnpmLock(beforeLock, changes, errors) {
 			errors.push({ code: 'invalid_lockfile', dependency: change.name, message: `npm integrity values for ${change.name} must both be SHA-512 digests before pnpm synchronization.` });
 			continue;
 		}
-		if (change.beforeIntegrity !== change.afterIntegrity) {
-			const integrityResult = replaceLiteral(expected, change.beforeIntegrity, change.afterIntegrity);
-			if (integrityResult.count !== 1) {
-				errors.push({ code: 'pnpm_lock_ambiguous_integrity', dependency: change.name, message: `pnpm-lock.yaml must contain exactly one prior integrity value for ${change.name}.` });
-				continue;
-			}
-			expected = integrityResult.source;
+		if (change.beforeIntegrity === change.afterIntegrity) {
+			errors.push({ code: 'pnpm_lock_reused_integrity', dependency: change.name, message: `Updated dependency ${change.name} must use a new SHA-512 integrity value.` });
+			continue;
 		}
+		const integrityResult = replaceLiteral(expected, change.beforeIntegrity, change.afterIntegrity);
+		if (integrityResult.count !== 1) {
+			errors.push({ code: 'pnpm_lock_ambiguous_integrity', dependency: change.name, message: `pnpm-lock.yaml must contain exactly one prior integrity value for ${change.name}.` });
+			continue;
+		}
+		expected = integrityResult.source;
 	}
 	return expected;
 }
 
-function validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPackages, errors) {
+function validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPackages, updates, errors) {
 	const beforeLock = readText(baseRoot, PNPM_LOCKFILE, errors);
 	const afterLock = readText(headRoot, PNPM_LOCKFILE, errors);
 	if (beforeLock === null || afterLock === null) return;
+	for (const update of updates.filter(({ direct }) => direct)) {
+		errors.push({ code: 'pnpm_direct_update_unsupported', dependency: update.name, message: `Direct dependency ${update.name} requires a separate manifest-aware pnpm review.` });
+	}
+	if (updates.some(({ direct }) => direct)) return;
 
 	const changes = [];
 	for (const [path, before] of beforePackages) {
@@ -700,7 +708,7 @@ function classifyNpm(baseRoot, headRoot, policy, updates, errors) {
 		errors.push({ code: 'no_version_update', message: 'No existing npm development dependency version changed.' });
 	}
 	if (policy.sync_pnpm_lock) {
-		validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPackages, errors);
+		validatePnpmSynchronization(baseRoot, headRoot, beforePackages, afterPackages, updates, errors);
 	}
 }
 
@@ -766,19 +774,39 @@ export function classifyDependabotUpdate({ baseDir, headDir, policy = {} }) {
 	};
 }
 
+function validatePnpmEnrollment(repository) {
+	if (typeof repository !== 'string' || ! /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository)) {
+		throw new Error('Synchronized pnpm policy requires an explicit repository identity.');
+	}
+	const inventory = JSON.parse(readFileSync(join(standardRoot, 'portfolio/plugins.json'), 'utf8'));
+	const targets = inventory.repositories?.filter((target) => target.repository === repository) ?? [];
+	if (targets.length !== 1) throw new Error(`${repository} must have exactly one central inventory entry.`);
+	const node = targets[0].checks?.node;
+	const toolchain = JSON.parse(readFileSync(join(standardRoot, 'tools/pnpm/package.json'), 'utf8'));
+	if (! node?.pnpm || node.pnpm !== toolchain.dependencies?.pnpm) {
+		throw new Error(`${repository} must pin the exact central pnpm toolchain before synchronized lock classification.`);
+	}
+	const files = new Set(node.files?.map(({ path }) => path) ?? []);
+	for (const path of ['package-lock.json', PNPM_LOCKFILE]) {
+		if (! files.has(path)) throw new Error(`${repository} must centrally hash ${path} before synchronized lock classification.`);
+	}
+}
+
 function parseArguments(argv) {
 	const result = { policy: {} };
 	for (let index = 0; index < argv.length; index += 2) {
 		const flag = argv[index];
 		const value = argv[index + 1];
-		if (! value || ! ['--base-dir', '--head-dir', '--policy'].includes(flag)) {
-			throw new Error('Usage: classify-dependabot-update.mjs --base-dir PATH --head-dir PATH [--policy FILE]');
+		if (! value || ! ['--base-dir', '--head-dir', '--policy', '--repository'].includes(flag)) {
+			throw new Error('Usage: classify-dependabot-update.mjs --base-dir PATH --head-dir PATH [--policy FILE] [--repository OWNER/REPOSITORY]');
 		}
 		if (flag === '--base-dir') result.baseDir = value;
 		if (flag === '--head-dir') result.headDir = value;
 		if (flag === '--policy') result.policy = JSON.parse(readFileSync(value, 'utf8'));
+		if (flag === '--repository') result.repository = value;
 	}
 	if (! result.baseDir || ! result.headDir) throw new Error('Both --base-dir and --head-dir are required.');
+	if (result.policy.sync_pnpm_lock === true) validatePnpmEnrollment(result.repository);
 	return result;
 }
 
