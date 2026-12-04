@@ -57,6 +57,7 @@ test('Node assets require an exact lockfile, disabled lifecycle scripts, and a f
     assert.match(step, /test "\$\{PNPM_VERSION\}" = '12\.26\.0'/u);
     assert.match(step, /npm ci --ignore-scripts --prefix \.portfolio-standard\/tools\/pnpm/u);
     assert.match(step, /test "\$\(node \.portfolio-standard\/tools\/pnpm\/node_modules\/pnpm\/bin\/pnpm\.mjs --version\)" = "\$\{PNPM_VERSION\}"/u);
+    assert.match(step, /pnpm\.mjs --pm-on-fail=ignore with current install --frozen-lockfile/u);
     const toolInstall = step.indexOf('npm ci --ignore-scripts --prefix .portfolio-standard/tools/pnpm');
     const pnpmInstall = step.indexOf('with current install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --ignore-workspace');
     const cleanDiff = step.indexOf('git diff --exit-code');
