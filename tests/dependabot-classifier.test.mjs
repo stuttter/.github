@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -296,7 +296,7 @@ test('rejects every pnpm override or patch section declaration', () => {
 		(lock) => lock.replace('\npackages:\n', '\n&override-key overrides: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
 		(lock) => lock.replace('\npackages:\n', '\n"\\x6Fverrides": {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
 		(lock) => lock.concat('\n"patched\\u0044ependencies":\n  example-parser@1.1.1: patches/example-parser.patch\n'),
-		...['\r', '\u0085', '\u2028', '\u2029'].map((separator) => (lock) => lock.replace(
+		...['\r', '\u0080', '\u0085', '\u009F', '\u2028', '\u2029', '\uFEFF'].map((separator) => (lock) => lock.replace(
 			'  excludeLinksFromLockfile: false',
 			`  excludeLinksFromLockfile: false${separator}overrides:${separator}  example-parser: 1.1.0`,
 		)),
@@ -322,6 +322,23 @@ test('rejects every pnpm override or patch section declaration', () => {
 		} finally {
 			fixture.cleanup();
 		}
+	}
+});
+
+test('rejects pnpm locks that are not valid UTF-8', () => {
+	const fixture = pnpmScenario((head, base) => {
+		const integrity = npmTransitiveUpdate(head, '1.1.1');
+		pnpmUpdate(head, 'example-parser', '1.1.0', '1.1.1', integrity.beforeIntegrity, integrity.afterIntegrity);
+		for (const root of [base, head]) {
+			appendFileSync(join(root, 'pnpm-lock.yaml'), Buffer.from([0x80]));
+		}
+	});
+	try {
+		const result = classifyPnpm(fixture);
+		assert.equal(result.decision, 'deny');
+		assert.ok(codes(result).includes('invalid_lockfile'));
+	} finally {
+		fixture.cleanup();
 	}
 });
 

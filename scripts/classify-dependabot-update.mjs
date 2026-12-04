@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, TextDecoder } from 'node:util';
 import {
 	readFileSync,
 	readdirSync,
@@ -69,7 +69,7 @@ function readText(root, path, errors) {
 			errors.push({ code: 'unsafe_required_path', path, message: `${path} must be a regular file and cannot be a symbolic link.` });
 			return null;
 		}
-		return readFileSync(join(root, path), 'utf8');
+		return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(join(root, path)));
 	} catch (error) {
 		errors.push({ code: 'invalid_lockfile', path, message: `${path}: ${error.message}` });
 		return null;
@@ -540,7 +540,7 @@ function replacePnpmSection(source, name, transform, errors) {
 }
 
 function expectedPnpmLock(beforeLock, changes, errors) {
-	if (/[\u0000-\u0009\u000B-\u001F\u007F\u0085\u2028\u2029]/u.test(beforeLock)) {
+	if (/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\uFEFF]/u.test(beforeLock)) {
 		errors.push({ code: 'pnpm_lock_noncanonical_character', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use LF line endings and cannot contain control characters or alternate YAML line separators.' });
 		return null;
 	}
