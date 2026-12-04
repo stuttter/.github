@@ -540,6 +540,10 @@ function replacePnpmSection(source, name, transform, errors) {
 }
 
 function expectedPnpmLock(beforeLock, changes, errors) {
+	if (/[\u0000-\u0009\u000B-\u001F\u007F\u0085\u2028\u2029]/u.test(beforeLock)) {
+		errors.push({ code: 'pnpm_lock_noncanonical_character', path: PNPM_LOCKFILE, message: 'pnpm-lock.yaml must use LF line endings and cannot contain control characters or alternate YAML line separators.' });
+		return null;
+	}
 	const topLevelLines = beforeLock.split('\n').filter((line) => line !== '' && ! /^[ \t]/u.test(line));
 	const supportedTopLevelLines = [
 		"lockfileVersion: '9.0'",

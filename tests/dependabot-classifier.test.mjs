@@ -296,6 +296,13 @@ test('rejects every pnpm override or patch section declaration', () => {
 		(lock) => lock.replace('\npackages:\n', '\n&override-key overrides: {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
 		(lock) => lock.replace('\npackages:\n', '\n"\\x6Fverrides": {example-linter>example-parser: 1.1.0}\n\npackages:\n'),
 		(lock) => lock.concat('\n"patched\\u0044ependencies":\n  example-parser@1.1.1: patches/example-parser.patch\n'),
+		...['\r', '\u0085', '\u2028', '\u2029'].map((separator) => (lock) => lock.replace(
+			'  excludeLinksFromLockfile: false',
+			`  excludeLinksFromLockfile: false${separator}overrides:${separator}  example-parser: 1.1.0`,
+		)),
+		(lock) => `%YAML 1.2\n---\n${lock}`,
+		(lock) => lock.replace('\npackages:\n', '\ncatalogs: {}\n\npackages:\n'),
+		(lock) => lock.replace('\npackages:\n', '\nsettings:\n  autoInstallPeers: true\n\npackages:\n'),
 	]) {
 		const fixture = pnpmScenario((head, base) => {
 			for (const root of [base, head]) {
@@ -308,7 +315,10 @@ test('rejects every pnpm override or patch section declaration', () => {
 		try {
 			const result = classifyPnpm(fixture);
 			assert.equal(result.decision, 'deny');
-			assert.ok(codes(result).includes('pnpm_lock_unsupported_section'));
+			assert.ok(codes(result).some((code) => [
+				'pnpm_lock_unsupported_section',
+				'pnpm_lock_noncanonical_character',
+			].includes(code)));
 		} finally {
 			fixture.cleanup();
 		}

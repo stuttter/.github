@@ -99,7 +99,8 @@ refresh, an added package record, or any ambiguous mapping fails closed.
 Enrolled pnpm locks must use the exact canonical top-level layout for lockfile
 version, settings, importers, packages, and snapshots. Overrides, patched
 dependencies, aliases, tags, directives, and any additional top-level syntax
-require a separate review.
+require a separate review. Lockfiles must also use LF line endings without
+control characters or alternate YAML line separators.
 Reusable CI installs the pinned central pnpm toolchain with lifecycle scripts,
 pnpmfile hooks, and workspace discovery disabled, performs a frozen pnpm
 install, then replaces that installation with the canonical npm clean install
