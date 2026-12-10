@@ -40,9 +40,11 @@ the exact base and head without executing repository code, applies the central
 dependency classifier, verifies every required check, signed commit, review
 thread, repository merge setting, and effective signed-commit rule before
 merging the unchanged signed head. It then sends the existing read-only CI
-caller an exact signed merge commit through a bounded `repository_dispatch` and
-verifies that post-merge run. A denied dependency diff is an expected no-op,
-not an automation failure, and the normal human review path remains available.
+caller a signed merge commit through a bounded `repository_dispatch` and
+verifies that the run head is that exact release-branch tip. A deny-only lookup
+of the current central inventory revokes stale pinned callers when a repository
+is disabled or unenrolled. A denied dependency diff is an expected no-op, not
+an automation failure, and the normal human review path remains available.
 
 ## Local audit and application
 

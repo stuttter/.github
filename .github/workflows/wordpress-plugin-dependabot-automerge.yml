@@ -11,8 +11,52 @@ permissions:
   statuses: read
 
 jobs:
+  enrollment:
+    name: Verify current central enrollment
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      active: ${{ steps.policy.outputs.active }}
+    steps:
+      - name: Apply current deny-only enrollment state
+        id: policy
+        env:
+          TARGET_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${TARGET_REPOSITORY}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+          inventory="${RUNNER_TEMP}/current-portfolio.json"
+          curl --fail --silent --show-error --location \
+            --proto '=https' \
+            --proto-redir '=https' \
+            --tlsv1.2 \
+            --max-time 30 \
+            --max-filesize 1048576 \
+            https://raw.githubusercontent.com/stuttter/.github/main/portfolio/plugins.json \
+            --output "${inventory}"
+          jq --exit-status --arg repository "${TARGET_REPOSITORY}" \
+            '[.repositories[] | select(.repository == $repository)] | length == 1' \
+            "${inventory}" > /dev/null
+          if jq --exit-status --arg repository "${TARGET_REPOSITORY}" \
+            '.repositories[] |
+             select(.repository == $repository) |
+             .enabled == true and
+             (.managed_paths | index("ci") != null) and
+             (.managed_paths | index("dependabot") != null) and
+             .dependency_policy.auto_merge == true' \
+            "${inventory}" > /dev/null; then
+            echo 'active=true' >> "${GITHUB_OUTPUT}"
+          else
+            echo 'active=false' >> "${GITHUB_OUTPUT}"
+            printf '### Dependabot auto-merge\n\nNo action: current central policy has revoked this repository enrollment.\n' >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
   evaluate:
     name: Evaluate exact dependency head
+    needs: enrollment
+    if: ${{ needs.enrollment.outputs.active == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -354,6 +398,10 @@ jobs:
           set -euo pipefail
           [[ "${MERGE_COMMIT}" =~ ^[0-9a-f]{40}$ ]]
           test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${MERGE_COMMIT}" --jq '.commit.verification.verified')" = 'true'
+          release_branch="$(gh api "repos/${TARGET_REPOSITORY}" --jq '.default_branch')"
+          [[ "${release_branch}" =~ ^[A-Za-z0-9._/-]+$ ]]
+          encoded_branch="$(jq --null-input --raw-output --arg value "${release_branch}" '$value | @uri')"
+          test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" = "${MERGE_COMMIT}"
 
           dispatch="$(jq --null-input \
             --arg merge_commit "${MERGE_COMMIT}" \
@@ -365,7 +413,7 @@ jobs:
           post_merge='pending'
           for attempt in {1..150}; do
             runs="$(gh api "repos/${TARGET_REPOSITORY}/actions/workflows/ci.yml/runs?event=repository_dispatch&per_page=100")"
-            run="$(jq --compact-output '[.workflow_runs[] | select(.event == "repository_dispatch" and .display_title == $title)] | sort_by(.id) | last // null' --arg title "${expected_title}" <<< "${runs}")"
+            run="$(jq --compact-output '[.workflow_runs[] | select(.event == "repository_dispatch" and .display_title == $title and .head_sha == $sha)] | sort_by(.id) | last // null' --arg title "${expected_title}" --arg sha "${MERGE_COMMIT}" <<< "${runs}")"
             if [[ "${run}" != 'null' ]]; then
               status="$(jq --raw-output '.status' <<< "${run}")"
               conclusion="$(jq --raw-output '.conclusion // ""' <<< "${run}")"
