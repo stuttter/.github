@@ -32,11 +32,22 @@ test('CI relaxes dependency hashes only after exact guarded Dependabot classific
   assert.match(classifier, /git archive "\$\{BASE_SHA\}" \| tar -x -C "\$\{base_dir\}"/u);
   assert.match(classifier, /git archive "\$\{HEAD_SHA\}" \| tar -x -C "\$\{head_dir\}"/u);
   assert.match(classifier, /dependabot-policy\.mjs/u);
+  assert.match(classifier, /--allow-unenrolled/u);
+  assert.match(classifier, /\.enrolled == false/u);
   assert.match(classifier, /classify-dependabot-update\.mjs/u);
+  assert.match(classifier, /classifier_status == 1/u);
+  assert.match(classifier, /\.decision == "deny"/u);
+  assert.match(classifier, /classifier_status != 0/u);
   assert.match(classifier, /jq --exit-status '\.decision == "allow"'/u);
   assert.match(ci, /dependency-files: \$\{\{ steps\.dependency-policy\.outputs\.changed_files \}\}/u);
   assert.match(ci, /DEPENDENCY_FILES: \$\{\{ needs\.metadata\.outputs\.dependency-files \}\}/u);
   assert.match(ci, /--mode verify --dependency-files-json "\$\{DEPENDENCY_FILES\}"/u);
+  const checkout = workflowStep(ci, 'Check out plugin for project checks');
+  assert.match(checkout, /needs\.metadata\.outputs\.dependency-files != '\[\]'/u);
+  assert.match(checkout, /github\.event\.pull_request\.head\.sha \|\| github\.sha/u);
+  const head = workflowStep(ci, 'Verify guarded dependency head');
+  assert.match(head, /if: \$\{\{ needs\.metadata\.outputs\.dependency-files != '\[\]' \}\}/u);
+  assert.match(head, /test "\$\(git rev-parse HEAD\)" = "\$\{HEAD_SHA\}"/u);
 });
 
 test('minimum PHP tests use a hashed config and the locked binary directly', () => {

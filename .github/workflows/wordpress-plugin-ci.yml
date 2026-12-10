@@ -90,16 +90,30 @@ jobs:
 
           node .portfolio-standard/scripts/dependabot-policy.mjs \
             --repository "${TARGET_REPOSITORY}" \
+            --allow-unenrolled \
             > "${RUNNER_TEMP}/dependabot-policy.json"
+          if jq --exit-status '.enrolled == false' "${RUNNER_TEMP}/dependabot-policy.json" > /dev/null; then
+            exit 0
+          fi
+          jq --exit-status '.policy | type == "object"' "${RUNNER_TEMP}/dependabot-policy.json" > /dev/null
           jq '.policy' "${RUNNER_TEMP}/dependabot-policy.json" \
             > "${RUNNER_TEMP}/dependabot-classifier-policy.json"
-          if ! node .portfolio-standard/scripts/classify-dependabot-update.mjs \
+          set +e
+          node .portfolio-standard/scripts/classify-dependabot-update.mjs \
             --base-dir "${base_dir}" \
             --head-dir "${head_dir}" \
             --policy "${RUNNER_TEMP}/dependabot-classifier-policy.json" \
             --repository "${TARGET_REPOSITORY}" \
-            > "${RUNNER_TEMP}/dependabot-classification.json"; then
-            cat "${RUNNER_TEMP}/dependabot-classification.json"
+            > "${RUNNER_TEMP}/dependabot-classification.json"
+          classifier_status=$?
+          set -e
+
+          if (( classifier_status == 1 )); then
+            jq --exit-status '.decision == "deny"' "${RUNNER_TEMP}/dependabot-classification.json" > /dev/null
+            exit 0
+          fi
+          if (( classifier_status != 0 )); then
+            jq . "${RUNNER_TEMP}/dependabot-classification.json"
             exit 1
           fi
           jq --exit-status '.decision == "allow"' "${RUNNER_TEMP}/dependabot-classification.json" > /dev/null
@@ -269,10 +283,23 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.metadata.outputs.project-check-matrix) }}
     steps:
-      - name: Check out plugin
+      - name: Check out plugin for project checks
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.metadata.outputs.dependency-files != '[]' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+
+      - name: Verify guarded dependency head
+        if: ${{ needs.metadata.outputs.dependency-files != '[]' }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${EVENT_NAME}" = 'pull_request'
+          [[ "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "${HEAD_SHA}"
 
       - name: Check out portfolio standard for project checks
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
