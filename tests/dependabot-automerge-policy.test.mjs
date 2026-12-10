@@ -62,6 +62,8 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /needs\.enrollment\.outputs\.active == 'true'/);
   assert.match(reusable, /CURRENT_ALLOW_MINOR/);
   assert.match(reusable, /CURRENT_RELEASE_BRANCH/);
+  assert.match(reusable, /release_branch=\\\(\.manifest\.release_branch \/\/ "main"\)/);
+  assert.doesNotMatch(reusable, /release_branch=\\\(\.manifest\.release_branch \/\/ \\"main\\"\)/);
   assert.match(reusable, /current-portfolio-before-merge\.json/);
   assert.match(reusable, /\.commit\.verification\.verified/);
   assert.match(reusable, /reviewThreads\(first:100\)/);
@@ -73,6 +75,7 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.doesNotMatch(caller, /concurrency:/);
   assert.match(reusable, /merged_by\.login == "github-actions\[bot\]"/);
   assert.match(reusable, /Recovery: pull request/);
+  assert.match(reusable, /\.state == "closed" and\s+\.merged == true and\s+\.merged_by\.login == "github-actions\[bot\]"/s);
   assert.match(reusable, /event_type:"dependabot-refresh"/);
   assert.match(reusable, /lacks successful exact-commit post-merge Plugin CI/);
   assert.doesNotMatch(reusable, /\.allow_auto_merge == true/);
@@ -98,6 +101,9 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.doesNotMatch(caller, /actions: write/);
   assert.match(refreshReusable, /updatePullRequestBranch/);
   assert.match(refreshReusable, /updateMethod:REBASE/);
+  assert.match(refreshReusable, /pulls\/\$\{pull_request_number\}\/files\?per_page=100/);
+  assert.match(refreshReusable, /outside the Composer and npm dependency-file boundary/);
+  assert.match(refreshReusable, /endswith\("\/composer\.lock"\)/);
   assert.match(refreshReusable, /actions\/workflows\/ci\.yml\/dispatches/);
   assert.match(refreshReusable, /dependabot-base-sha/);
   assert.match(refreshReusable, /dependabot-head-sha/);

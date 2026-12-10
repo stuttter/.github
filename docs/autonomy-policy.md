@@ -99,10 +99,12 @@ occupying a runner or canceling an older pending run. After verification, GitHub
 sends a bounded refresh event to a separate managed workflow. That workflow is
 the only caller with `actions: write`, and it can dispatch only the managed,
 read-only `ci.yml` workflow. It rebases stale same-repository Dependabot branches
-and binds each new Plugin CI run to its exact pull request number, base commit,
-and head commit. Rebase conflicts remain with Dependabot and do not turn the
-already verified merge into a failure. Unexpected refresh API failures fail the
-workflow instead of being reported as conflicts. When a release-branch tip was
+whose diffs stay within the bounded Composer and npm dependency-file set, then
+binds each new Plugin CI run to its exact pull request number, base commit, and
+head commit. GitHub Actions and other ineligible pull requests remain untouched.
+Rebase conflicts remain with Dependabot and do not turn the already verified
+merge into a failure. Unexpected refresh API failures fail the workflow instead
+of being reported as conflicts. When a release-branch tip was
 merged from a Dependabot pull request by GitHub Actions, every later dependency
 merge requires its successful exact-commit post-merge CI record. Any head movement,
 missing evidence, delayed merge, or failed post-merge CI therefore stops the

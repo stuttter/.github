@@ -63,7 +63,7 @@ jobs:
               echo 'active=true'
               jq --raw-output --arg repository "${TARGET_REPOSITORY}" \
                 '.repositories[] | select(.repository == $repository) |
-                 "allow_minor=\(.dependency_policy.allow_minor)\nrelease_branch=\(.manifest.release_branch // \"main\")\nsync_pnpm_lock=\(.dependency_policy.sync_pnpm_lock)"' \
+                 "allow_minor=\(.dependency_policy.allow_minor)\nrelease_branch=\(.manifest.release_branch // "main")\nsync_pnpm_lock=\(.dependency_policy.sync_pnpm_lock)"' \
                 "${inventory}"
             } >> "${GITHUB_OUTPUT}"
           else
@@ -136,15 +136,19 @@ jobs:
               --arg head "${head_sha}" \
               --arg repository "${TARGET_REPOSITORY}" \
               --argjson repository_id "${TARGET_REPOSITORY_ID}" \
-              '.state == "open" and
-               .draft == false and
+              '.draft == false and
                .user.login == "dependabot[bot]" and
                .base.repo.id == $repository_id and
                .head.repo.id == $repository_id and
                .base.repo.full_name == $repository and
                .head.repo.full_name == $repository and
-               .base.sha == $base and
-               .head.sha == $head' \
+               .head.sha == $head and
+               ((.state == "open" and .base.sha == $base) or
+                (.state == "closed" and
+                 .merged == true and
+                 .merged_by.login == "github-actions[bot]" and
+                 (.merge_commit_sha | type) == "string" and
+                 (.merge_commit_sha | test("^[0-9a-f]{40}$"))))' \
               "${dispatched_pull_file}" > /dev/null
           else
             echo "Unsupported Plugin CI event: ${RUN_EVENT}." >&2

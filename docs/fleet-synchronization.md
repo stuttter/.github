@@ -49,9 +49,11 @@ repository without occupying a runner or canceling an older pending run. After
 verification, the merge workflow sends a bounded refresh event to a separate
 managed caller. Only that caller has `actions: write`, and its immutable reusable
 workflow can dispatch only `ci.yml`. It rebases stale same-repository Dependabot
-branches, binds the pull request number and exact base and head commits into the
-read-only Plugin CI run, and leaves conflicts for Dependabot without failing the
-completed merge. Unexpected refresh API failures fail closed. A later dependency
+branches whose diffs contain only bounded Composer and npm dependency files,
+binds the pull request number and exact base and head commits into the read-only
+Plugin CI run, and leaves conflicts for Dependabot without failing the completed
+merge. GitHub Actions and other ineligible pull requests remain untouched.
+Unexpected refresh API failures fail closed. A later dependency
 merge is blocked when the current tip came from this automation but lacks a
 successful exact-commit post-merge CI record. A deny-only lookup of the current
 central inventory revokes or tightens stale pinned callers when a repository is

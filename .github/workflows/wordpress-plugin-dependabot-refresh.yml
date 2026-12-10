@@ -80,6 +80,39 @@ jobs:
             [[ "${pull_request_number}" =~ ^[1-9][0-9]*$ ]]
             [[ "${head_ref}" =~ ^[A-Za-z0-9._/-]+$ ]]
             [[ "${expected_head}" =~ ^[0-9a-f]{40}$ ]]
+            current_pull_file="${RUNNER_TEMP}/current-pull-${pull_request_number}.json"
+            gh api "repos/${TARGET_REPOSITORY}/pulls/${pull_request_number}" > "${current_pull_file}"
+            changed_files="$(jq --raw-output '.changed_files' "${current_pull_file}")"
+            [[ "${changed_files}" =~ ^[1-9][0-9]*$ ]]
+            if (( changed_files > 100 )); then
+              printf 'No refresh attempted for Dependabot pull request #%s because its diff exceeds the bounded dependency-file inventory.\n' "${pull_request_number}" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+            files_file="${RUNNER_TEMP}/files-${pull_request_number}.json"
+            gh api --paginate --slurp \
+              "repos/${TARGET_REPOSITORY}/pulls/${pull_request_number}/files?per_page=100" \
+              > "${files_file}"
+            if ! jq --exit-status \
+              --argjson count "${changed_files}" \
+              'flatten as $files |
+               ($files | length) == $count and
+               all($files[];
+                 (.filename | type) == "string" and
+                 (.filename == "composer.json" or
+                  .filename == "composer.lock" or
+                  .filename == "package.json" or
+                  .filename == "package-lock.json" or
+                  .filename == "pnpm-lock.yaml" or
+                  (.filename | endswith("/composer.json")) or
+                  (.filename | endswith("/composer.lock")) or
+                  (.filename | endswith("/package.json")) or
+                  (.filename | endswith("/package-lock.json")) or
+                  (.filename | endswith("/pnpm-lock.yaml"))))' \
+              "${files_file}" > /dev/null; then
+              printf 'No refresh attempted for Dependabot pull request #%s because its diff is outside the Composer and npm dependency-file boundary.\n' "${pull_request_number}" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+
             compare_file="${RUNNER_TEMP}/compare-${pull_request_number}.json"
             gh api "repos/${TARGET_REPOSITORY}/compare/${MERGE_COMMIT}...${expected_head}" > "${compare_file}"
             compare_status="$(jq --raw-output '.status' "${compare_file}")"
@@ -93,7 +126,6 @@ jobs:
             fi
 
             test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" = "${MERGE_COMMIT}"
-            current_pull_file="${RUNNER_TEMP}/current-pull-${pull_request_number}.json"
             rebaseable=''
             for _ in {1..12}; do
               gh api "repos/${TARGET_REPOSITORY}/pulls/${pull_request_number}" > "${current_pull_file}"
