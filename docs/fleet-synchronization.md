@@ -30,8 +30,9 @@ skills, are not changed. An existing plugin manifest is never overwritten. It
 is validated and compared with the inventory; differences require a deliberate
 compatibility decision in a normal pull request.
 
-The tool does not delete files, execute plugin code, alter dependencies, merge,
-tag, release, or change repository settings.
+The tool does not execute plugin code, alter dependencies, merge, tag, release,
+or change repository settings. It removes only a retired auto-merge caller that
+still carries the exact fleet-managed marker.
 
 An inventory target may separately opt in to the guarded dependency policy.
 That adds a thin `workflow_run` caller which starts only after the managed,

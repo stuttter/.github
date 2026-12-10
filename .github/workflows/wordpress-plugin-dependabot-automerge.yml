@@ -32,12 +32,13 @@ jobs:
           [[ "${TARGET_REPOSITORY}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
           inventory="${RUNNER_TEMP}/current-portfolio.json"
           curl --fail --silent --show-error --location \
+            --header 'Cache-Control: no-cache' \
             --proto '=https' \
             --proto-redir '=https' \
             --tlsv1.2 \
             --max-time 30 \
             --max-filesize 1048576 \
-            https://raw.githubusercontent.com/stuttter/.github/main/portfolio/plugins.json \
+            "https://raw.githubusercontent.com/stuttter/.github/main/portfolio/plugins.json?enrollment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --output "${inventory}"
           jq --exit-status --arg repository "${TARGET_REPOSITORY}" \
             '[.repositories[] | select(.repository == $repository)] | length == 1' \
@@ -70,6 +71,9 @@ jobs:
     name: Evaluate exact dependency head
     needs: enrollment
     if: ${{ needs.enrollment.outputs.active == 'true' }}
+    concurrency:
+      group: dependabot-automerge-${{ github.repository }}-${{ github.event.workflow_run.pull_requests[0].base.sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -286,7 +290,7 @@ jobs:
           jq --exit-status 'any(.[]; .type == "required_signatures")' "${rules_file}" > /dev/null
 
           checks_ready='false'
-          for attempt in {1..90}; do
+          for _ in {1..90}; do
             current_pull="$(gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}")"
             jq --exit-status \
               --arg base "${EXPECTED_BASE_SHA}" \
@@ -338,6 +342,8 @@ jobs:
           owner="${TARGET_REPOSITORY%%/*}"
           name="${TARGET_REPOSITORY#*/}"
           review_file="${RUNNER_TEMP}/review-state.json"
+          # GraphQL variables must reach GitHub literally.
+          # shellcheck disable=SC2016
           gh api graphql \
             -f owner="${owner}" \
             -f name="${name}" \
@@ -351,7 +357,7 @@ jobs:
             "${review_file}" > /dev/null
 
           merge_ready='false'
-          for attempt in {1..12}; do
+          for _ in {1..12}; do
             gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}" > "${pull_request_file}"
             if jq --exit-status \
               --arg base "${EXPECTED_BASE_SHA}" \
@@ -401,7 +407,7 @@ jobs:
             --match-head-commit "${EXPECTED_HEAD_SHA}"
 
           merged='false'
-          for attempt in {1..12}; do
+          for _ in {1..12}; do
             gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}" > "${pull_request_file}"
             if jq --exit-status '.merged == true' "${pull_request_file}" > /dev/null; then
               merged='true'
@@ -463,7 +469,7 @@ jobs:
           expected_title="Plugin CI for ${MERGE_COMMIT}"
 
           post_merge='pending'
-          for attempt in {1..150}; do
+          for _ in {1..150}; do
             runs="$(gh api "repos/${TARGET_REPOSITORY}/actions/workflows/ci.yml/runs?event=repository_dispatch&per_page=100")"
             run="$(jq --compact-output '[.workflow_runs[] | select(.event == "repository_dispatch" and .display_title == $title and .head_sha == $sha)] | sort_by(.id) | last // null' --arg title "${expected_title}" --arg sha "${MERGE_COMMIT}" <<< "${runs}")"
             if [[ "${run}" != 'null' ]]; then

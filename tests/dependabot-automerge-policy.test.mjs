@@ -63,7 +63,8 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /current-portfolio-before-merge\.json/);
   assert.match(reusable, /\.commit\.verification\.verified/);
   assert.match(reusable, /reviewThreads\(first:100\)/);
-  assert.match(caller, /group: dependabot-automerge-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| github\.run_id \}\}/);
+  assert.match(reusable, /group: dependabot-automerge-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.base\.sha \}\}/);
+  assert.doesNotMatch(caller, /concurrency:/);
   assert.match(caller, /workflow_run\.actor\.login == 'dependabot\[bot\]'/);
   assert.match(caller, /head\.repo\.id == github\.event\.repository\.id/);
   assert.match(ciCaller, /repository_dispatch:/);
