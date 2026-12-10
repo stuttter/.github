@@ -5,6 +5,7 @@
       "repository": "stuttter/wp-user-groups",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -40,6 +41,7 @@
       "repository": "stuttter/wp-user-signups",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -78,6 +80,7 @@
       "repository": "stuttter/wp-media-categories",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -113,6 +116,7 @@
       "repository": "stuttter/wp-user-activity",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -148,6 +152,7 @@
       "repository": "stuttter/wp-chosen",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -240,6 +245,7 @@
       "repository": "stuttter/wp-heart-throb",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -275,6 +281,7 @@
       "repository": "stuttter/wp-user-profiles",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -325,6 +332,7 @@
       "repository": "stuttter/wp-user-avatars",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -360,6 +368,7 @@
       "repository": "stuttter/wp-user-preferences",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -395,6 +404,7 @@
       "repository": "stuttter/wp-pretty-filters",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": false
       },
@@ -418,6 +428,7 @@
       "repository": "stuttter/wp-reset-filters",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -447,6 +458,7 @@
       "repository": "stuttter/wp-term-images",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -482,6 +494,7 @@
       "repository": "stuttter/wp-term-order",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -517,6 +530,7 @@
       "repository": "stuttter/wp-term-icons",
       "enabled": true,
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -573,6 +587,7 @@
       "repository": "stuttter/ludicrousdb",
       "enabled": true,
       "managed_paths": ["ci", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": false },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",
@@ -618,6 +633,7 @@
       "owner_policy": "jjj-maintainer",
       "release_credentials": "repository",
       "managed_paths": ["ci", "release", "dependabot"],
+      "dependency_policy": { "auto_merge": true, "allow_minor": true, "sync_pnpm_lock": true },
       "checks": {
         "phpunit": {
           "config": "phpunit.xml.dist",

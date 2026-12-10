@@ -1,0 +1,366 @@
+name: WordPress plugin Dependabot auto-merge
+
+on:
+  workflow_call:
+
+permissions:
+  actions: read
+  checks: read
+  contents: write
+  pull-requests: write
+  statuses: read
+
+jobs:
+  evaluate:
+    name: Evaluate exact dependency head
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Validate trusted workflow event
+        id: event
+        env:
+          BASE_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].base.repo.id }}
+          BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].head.repo.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          POLICY_REF: ${{ job.workflow_sha }}
+          PULL_REQUEST: ${{ github.event.workflow_run.pull_requests[0].number }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.head_repository.id }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+          TARGET_REPOSITORY_ID: ${{ github.event.repository.id }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${POLICY_REF}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${PULL_REQUEST}" =~ ^[1-9][0-9]*$ ]]
+          [[ "${TARGET_REPOSITORY_ID}" =~ ^[1-9][0-9]*$ ]]
+          [[ "${TARGET_REPOSITORY}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+          test "${WORKFLOW_NAME}" = 'Plugin CI'
+          test "${RUN_EVENT}" = 'pull_request'
+          test "${RUN_CONCLUSION}" = 'success'
+          test "${BASE_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
+          test "${HEAD_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
+          test "${RUN_HEAD_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
+          test "${RUN_HEAD_SHA}" = "${HEAD_SHA}"
+          {
+            echo "base_sha=${BASE_SHA}"
+            echo "head_sha=${HEAD_SHA}"
+            echo "number=${PULL_REQUEST}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Check out immutable portfolio policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: stuttter/.github
+          ref: ${{ job.workflow_sha }}
+          path: .portfolio-standard
+          persist-credentials: false
+
+      - name: Inspect current pull request identity
+        id: pull-request
+        env:
+          EXPECTED_BASE_SHA: ${{ steps.event.outputs.base_sha }}
+          EXPECTED_HEAD_SHA: ${{ steps.event.outputs.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ steps.event.outputs.number }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pull_request_file="${RUNNER_TEMP}/pull-request.json"
+          gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}" > "${pull_request_file}"
+
+          if [[ "$(jq --raw-output '.user.login' "${pull_request_file}")" != 'dependabot[bot]' ]]; then
+            echo 'applicable=false' >> "${GITHUB_OUTPUT}"
+            printf '### Dependabot auto-merge\n\nNo action: pull request #%s is not authored by Dependabot.\n' "${PULL_REQUEST}" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          jq --exit-status \
+            --arg repository "${TARGET_REPOSITORY}" \
+            --arg base "${EXPECTED_BASE_SHA}" \
+            --arg head "${EXPECTED_HEAD_SHA}" \
+            --argjson number "${PULL_REQUEST}" \
+            '.number == $number and
+             .state == "open" and
+             .draft == false and
+             .base.repo.full_name == $repository and
+             .head.repo.full_name == $repository and
+             .base.sha == $base and
+             .head.sha == $head' \
+            "${pull_request_file}" > /dev/null
+
+          echo 'applicable=true' >> "${GITHUB_OUTPUT}"
+
+      - name: Resolve reviewed repository dependency policy
+        if: ${{ steps.pull-request.outputs.applicable == 'true' }}
+        env:
+          EXPECTED_BASE_SHA: ${{ steps.event.outputs.base_sha }}
+          EXPECTED_HEAD_SHA: ${{ steps.event.outputs.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ steps.event.outputs.number }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          policy_file="${RUNNER_TEMP}/dependabot-policy.json"
+          pull_request_file="${RUNNER_TEMP}/pull-request.json"
+          node .portfolio-standard/scripts/dependabot-policy.mjs \
+            --repository "${TARGET_REPOSITORY}" > "${policy_file}"
+
+          release_branch="$(jq --raw-output '.release_branch' "${policy_file}")"
+          [[ "${release_branch}" =~ ^[A-Za-z0-9._/-]+$ ]]
+          jq --exit-status \
+            --arg branch "${release_branch}" \
+            --arg base "${EXPECTED_BASE_SHA}" \
+            --arg head "${EXPECTED_HEAD_SHA}" \
+            '.base.ref == $branch and .base.sha == $base and .head.sha == $head' \
+            "${pull_request_file}" > /dev/null
+
+      - name: Check out exact pull request base
+        if: ${{ steps.pull-request.outputs.applicable == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.event.outputs.base_sha }}
+          path: .dependabot-base
+          persist-credentials: false
+
+      - name: Check out exact pull request head without credentials
+        if: ${{ steps.pull-request.outputs.applicable == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.event.outputs.head_sha }}
+          path: .dependabot-head
+          persist-credentials: false
+
+      - name: Classify the exact dependency diff
+        if: ${{ steps.pull-request.outputs.applicable == 'true' }}
+        id: classify
+        env:
+          TARGET_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          policy_file="${RUNNER_TEMP}/dependabot-policy.json"
+          classifier_policy="${RUNNER_TEMP}/classifier-policy.json"
+          report="${RUNNER_TEMP}/dependabot-classification.json"
+          jq '.policy' "${policy_file}" > "${classifier_policy}"
+
+          set +e
+          node .portfolio-standard/scripts/classify-dependabot-update.mjs \
+            --base-dir .dependabot-base \
+            --head-dir .dependabot-head \
+            --policy "${classifier_policy}" \
+            --repository "${TARGET_REPOSITORY}" > "${report}"
+          status=$?
+          set -e
+
+          if [[ "${status}" -eq 1 ]]; then
+            echo 'eligible=false' >> "${GITHUB_OUTPUT}"
+            {
+              echo '### Dependabot auto-merge'
+              echo
+              echo 'No action: the exact dependency diff is outside the guarded class.'
+              echo
+              echo 'Classifier reason codes:'
+              jq --raw-output '.reasons | map(.code) | unique | sort | .[] | "- `\(.)`"' "${report}"
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          if [[ "${status}" -ne 0 ]] || ! jq --exit-status '.decision == "allow"' "${report}" > /dev/null; then
+            echo 'The dependency classifier did not produce a valid allow decision.' >&2
+            exit 2
+          fi
+
+          echo 'eligible=true' >> "${GITHUB_OUTPUT}"
+
+      - name: Verify protections and merge the unchanged head
+        if: ${{ steps.classify.outputs.eligible == 'true' }}
+        env:
+          EXPECTED_BASE_SHA: ${{ steps.event.outputs.base_sha }}
+          EXPECTED_HEAD_SHA: ${{ steps.event.outputs.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ steps.event.outputs.number }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          policy_file="${RUNNER_TEMP}/dependabot-policy.json"
+          pull_request_file="${RUNNER_TEMP}/pull-request.json"
+          release_branch="$(jq --raw-output '.release_branch' "${policy_file}")"
+          expected_checks="$(jq --compact-output '.required_checks | sort' "${policy_file}")"
+          encoded_branch="$(jq --null-input --raw-output --arg value "${release_branch}" '$value | @uri')"
+
+          repository_file="${RUNNER_TEMP}/repository.json"
+          protection_file="${RUNNER_TEMP}/protection.json"
+          gh api "repos/${TARGET_REPOSITORY}" > "${repository_file}"
+          gh api "repos/${TARGET_REPOSITORY}/branches/${encoded_branch}/protection" > "${protection_file}"
+
+          jq --exit-status \
+            --arg repository "${TARGET_REPOSITORY}" \
+            --arg branch "${release_branch}" \
+            '.full_name == $repository and
+             .fork == false and
+             .archived == false and
+             .default_branch == $branch and
+             .allow_squash_merge == true and
+             .allow_merge_commit == false and
+             .allow_rebase_merge == false' \
+            "${repository_file}" > /dev/null
+
+          actual_checks="$(jq --compact-output '[.required_status_checks.checks[] | select(.app_id == 15368) | .context] | sort' "${protection_file}")"
+          test "${actual_checks}" = "${expected_checks}"
+          jq --exit-status \
+            '.required_status_checks.strict == true and
+             .enforce_admins.enabled == true and
+             .required_linear_history.enabled == true and
+             .required_conversation_resolution.enabled == true and
+             .allow_force_pushes.enabled == false and
+             .allow_deletions.enabled == false' \
+            "${protection_file}" > /dev/null
+
+          rulesets_file="${RUNNER_TEMP}/rulesets.json"
+          gh api "repos/${TARGET_REPOSITORY}/rulesets?includes_parents=true&per_page=100" > "${rulesets_file}"
+          signature_rule='false'
+          while IFS= read -r ruleset_id; do
+            ruleset_file="${RUNNER_TEMP}/ruleset-${ruleset_id}.json"
+            gh api "repos/${TARGET_REPOSITORY}/rulesets/${ruleset_id}" > "${ruleset_file}"
+            if jq --exit-status \
+              '(.conditions.ref_name.include | index("~ALL")) != null and
+               (.conditions.ref_name.exclude | length) == 0 and
+               any(.rules[]; .type == "required_signatures")' \
+              "${ruleset_file}" > /dev/null; then
+              signature_rule='true'
+            fi
+          done < <(jq --raw-output '.[] | select(.enforcement == "active" and .target == "branch") | .id' "${rulesets_file}")
+          test "${signature_rule}" = 'true'
+
+          checks_ready='false'
+          for attempt in {1..90}; do
+            current_pull="$(gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}")"
+            jq --exit-status \
+              --arg base "${EXPECTED_BASE_SHA}" \
+              --arg head "${EXPECTED_HEAD_SHA}" \
+              --arg branch "${release_branch}" \
+              '.state == "open" and .draft == false and .base.ref == $branch and .base.sha == $base and .head.sha == $head' \
+              <<< "${current_pull}" > /dev/null
+
+            checks_file="${RUNNER_TEMP}/checks.json"
+            gh api "repos/${TARGET_REPOSITORY}/commits/${EXPECTED_HEAD_SHA}/check-runs?per_page=100" > "${checks_file}"
+            jq --exit-status '.total_count == (.check_runs | length) and .total_count <= 100' "${checks_file}" > /dev/null
+            check_states="$(jq --compact-output --argjson expected "${expected_checks}" '
+              . as $payload |
+              $expected | map(. as $name |
+                ([$payload.check_runs[] | select(.name == $name)] | sort_by(.id) | last) as $run |
+                if $run == null then { name: $name, state: "pending" }
+                elif $run.status != "completed" then { name: $name, state: "pending" }
+                elif $run.conclusion == "success" then { name: $name, state: "pass" }
+                else { name: $name, state: "fail" }
+                end
+              )
+            ' "${checks_file}")"
+
+            if jq --exit-status 'any(.[]; .state == "fail")' <<< "${check_states}" > /dev/null; then
+              printf '### Dependabot auto-merge\n\nNo action: at least one required check did not pass on the exact head.\n' >> "${GITHUB_STEP_SUMMARY}"
+              exit 0
+            fi
+            if jq --exit-status 'all(.[]; .state == "pass")' <<< "${check_states}" > /dev/null; then
+              checks_ready='true'
+              break
+            fi
+            sleep 10
+          done
+          test "${checks_ready}" = 'true'
+
+          commits_file="${RUNNER_TEMP}/commits.json"
+          gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}/commits?per_page=100" > "${commits_file}"
+          commit_count="$(jq --raw-output '.commits' "${pull_request_file}")"
+          [[ "${commit_count}" =~ ^[1-9][0-9]*$ ]]
+          test "$(jq 'length' "${commits_file}")" -eq "${commit_count}"
+          test "${commit_count}" -le 100
+          jq --exit-status 'all(.[]; .commit.verification.verified == true)' "${commits_file}" > /dev/null
+
+          owner="${TARGET_REPOSITORY%%/*}"
+          name="${TARGET_REPOSITORY#*/}"
+          review_file="${RUNNER_TEMP}/review-state.json"
+          gh api graphql \
+            -f owner="${owner}" \
+            -f name="${name}" \
+            -F number="${PULL_REQUEST}" \
+            -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewDecision reviewThreads(first:100){nodes{isResolved}pageInfo{hasNextPage}}}}}' \
+            > "${review_file}"
+          jq --exit-status \
+            '.data.repository.pullRequest.reviewDecision != "CHANGES_REQUESTED" and
+             .data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage == false and
+             all(.data.repository.pullRequest.reviewThreads.nodes[]; .isResolved == true)' \
+            "${review_file}" > /dev/null
+
+          gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}" > "${pull_request_file}"
+          jq --exit-status \
+            --arg base "${EXPECTED_BASE_SHA}" \
+            --arg head "${EXPECTED_HEAD_SHA}" \
+            --arg branch "${release_branch}" \
+            '.state == "open" and .draft == false and .base.ref == $branch and .base.sha == $base and .head.sha == $head and .mergeable == true and .mergeable_state == "clean"' \
+            "${pull_request_file}" > /dev/null
+
+          gh pr merge "${PULL_REQUEST}" \
+            --repo "${TARGET_REPOSITORY}" \
+            --auto \
+            --squash \
+            --match-head-commit "${EXPECTED_HEAD_SHA}"
+
+          merged='false'
+          for attempt in {1..12}; do
+            gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}" > "${pull_request_file}"
+            if jq --exit-status '.merged == true' "${pull_request_file}" > /dev/null; then
+              merged='true'
+              break
+            fi
+            if [[ "$(jq --raw-output '.head.sha' "${pull_request_file}")" != "${EXPECTED_HEAD_SHA}" ]]; then
+              gh pr merge "${PULL_REQUEST}" --repo "${TARGET_REPOSITORY}" --disable-auto || true
+              echo 'The pull request head moved before GitHub completed auto-merge.' >&2
+              exit 1
+            fi
+            sleep 5
+          done
+          if [[ "${merged}" != 'true' ]]; then
+            gh pr merge "${PULL_REQUEST}" --repo "${TARGET_REPOSITORY}" --disable-auto || true
+            echo 'GitHub did not complete auto-merge promptly, so the workflow disabled it.' >&2
+            exit 1
+          fi
+
+          merge_commit="$(jq --raw-output 'select(.merged == true) | .merge_commit_sha' "${pull_request_file}")"
+          [[ "${merge_commit}" =~ ^[0-9a-f]{40}$ ]]
+          test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${merge_commit}" --jq '.commit.verification.verified')" = 'true'
+
+          post_merge='pending'
+          for attempt in {1..120}; do
+            runs="$(gh api "repos/${TARGET_REPOSITORY}/actions/workflows/ci.yml/runs?event=push&head_sha=${merge_commit}&per_page=10")"
+            run="$(jq --compact-output '[.workflow_runs[] | select(.head_sha == $sha and .event == "push")] | sort_by(.id) | last // null' --arg sha "${merge_commit}" <<< "${runs}")"
+            if [[ "${run}" != 'null' ]]; then
+              status="$(jq --raw-output '.status' <<< "${run}")"
+              conclusion="$(jq --raw-output '.conclusion // ""' <<< "${run}")"
+              if [[ "${status}" == 'completed' && "${conclusion}" == 'success' ]]; then
+                post_merge='success'
+                break
+              fi
+              if [[ "${status}" == 'completed' ]]; then
+                echo "Post-merge Plugin CI completed with ${conclusion}." >&2
+                exit 1
+              fi
+            fi
+            sleep 10
+          done
+          test "${post_merge}" = 'success'
+
+          {
+            echo '### Dependabot auto-merge'
+            echo
+            echo "Merged pull request #${PULL_REQUEST} after exact-head classification and complete protection checks, then verified post-merge Plugin CI."
+          } >> "${GITHUB_STEP_SUMMARY}"

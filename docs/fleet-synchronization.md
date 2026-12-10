@@ -17,6 +17,7 @@ The synchronizer manages only these paths:
 - `.github/plugin-standard.json` when it does not exist;
 - `.github/skills/code-review/SKILL.md` for enabled repositories;
 - `.github/workflows/ci.yml`;
+- `.github/workflows/dependabot-automerge.yml`;
 - `.github/workflows/release.yml`;
 - `.github/dependabot.yml`.
 
@@ -31,6 +32,14 @@ compatibility decision in a normal pull request.
 
 The tool does not delete files, execute plugin code, alter dependencies, merge,
 tag, release, or change repository settings.
+
+An inventory target may separately opt in to the guarded dependency policy.
+That adds a thin `workflow_run` caller which starts only after the managed,
+read-only `Plugin CI` workflow succeeds. The immutable reusable workflow reads
+the exact base and head without executing repository code, applies the central
+dependency classifier, verifies every required check and repository protection,
+and merges only the unchanged signed head. A denied dependency diff is an
+expected no-op, not an automation failure.
 
 ## Local audit and application
 

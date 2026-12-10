@@ -67,9 +67,9 @@ A development-only dependency update may qualify when an independent classifier
 proves that it does not add a direct dependency, move a package into production,
 introduce an install or lifecycle script, change an action or workflow, touch a
 protected path, weaken an engine or compatibility constraint, or add a license
-or vulnerability regression. Patch updates may be centrally preauthorized;
-minor updates require an explicit repository opt-in, and major updates require
-a human decision.
+or vulnerability regression. Patch and minor updates may be centrally
+preauthorized only for a repository with an explicit reviewed
+`dependency_policy` inventory entry. Major updates require a human decision.
 
 The repository must install from a clean lockfile, run its complete required
 matrix, and rebuild every public artifact. Shipped artifacts must be
@@ -77,6 +77,14 @@ byte-for-byte identical unless an approved change explicitly owns their output.
 Lockfile changes are reviewed as executable supply-chain input, not treated as
 harmless noise. GitHub Actions updates remain sensitive because they replace
 privileged executable code even when a bot authored them.
+
+Guarded auto-merge runs only after the read-only CI workflow completes. It
+never uses `pull_request_target`, never executes code from the dependency branch
+with a write token, and never leaves auto-merge armed across later commits.
+Immediately before an exact-head squash merge, it independently reruns the
+classifier and verifies signatures, required checks, protection settings,
+review state, and resolved conversations. Any head movement or missing evidence
+stops the merge.
 
 The initial classifier is deliberately narrower: it freezes dependency-graph
 membership, binds npm tarballs to their exact package name and version, and

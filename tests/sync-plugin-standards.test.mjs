@@ -9,6 +9,7 @@ const target = {
   repository: 'stuttter/example-plugin',
   enabled: true,
   managed_paths: ['ci', 'release', 'dependabot'],
+  dependency_policy: { auto_merge: true, allow_minor: true, sync_pnpm_lock: false },
   checks: { phpunit: false },
   integration: {},
   manifest: {
@@ -41,6 +42,7 @@ test('audit reports missing managed files without writing', () => {
       '.github/workflows/ci.yml',
       '.github/workflows/release.yml',
       '.github/dependabot.yml',
+      '.github/workflows/dependabot-automerge.yml',
     ]);
     assert.equal(result.conflicts.length, 0);
     assert.equal(existsSync(join(root, '.github')), false);
@@ -54,10 +56,11 @@ test('apply creates deterministic files and becomes clean', () => {
   const { root, cleanup } = fixture();
   try {
     const first = synchronize({ root, target, policyRef, mode: 'apply' });
-    assert.equal(first.changes.length, 5);
+    assert.equal(first.changes.length, 6);
     const second = synchronize({ root, target, policyRef, mode: 'audit' });
     assert.equal(second.clean, true);
     assert.match(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'), /php-versions: '\["7\.4","8\.4"\]'/);
+    assert.match(readFileSync(join(root, '.github/workflows/dependabot-automerge.yml'), 'utf8'), new RegExp(`${policyRef}$`, 'm'));
     assert.equal(
       readFileSync(join(root, '.github/skills/code-review/SKILL.md'), 'utf8'),
       readFileSync(new URL('../.github/skills/code-review/SKILL.md', import.meta.url), 'utf8'),
@@ -196,11 +199,11 @@ test('audit and apply reject a symbolic link in a managed path', () => {
 
     const audit = synchronize({ root, target, policyRef, mode: 'audit' });
     assert.equal(audit.changes.length, 0);
-    assert.equal(audit.conflicts.length, 5);
+    assert.equal(audit.conflicts.length, 6);
     assert.match(audit.conflicts[0].reason, /symbolic link: \.github/);
 
     const applied = synchronize({ root, target, policyRef, mode: 'apply' });
-    assert.equal(applied.conflicts.length, 5);
+    assert.equal(applied.conflicts.length, 6);
     assert.equal(existsSync(join(outside, 'plugin-standard.json')), false);
     assert.equal(existsSync(join(outside, 'workflows/ci.yml')), false);
   } finally {
@@ -326,6 +329,7 @@ test('enabled inventory repositories cannot regress below the WordPress 6.4 base
   legacy.manifest.minimum_wordpress = '6.3';
   const disabledLegacy = structuredClone(legacy);
   disabledLegacy.enabled = false;
+  disabledLegacy.dependency_policy.auto_merge = false;
   const { root, cleanup } = fixture();
   const path = join(root, 'inventory.json');
   try {
@@ -390,6 +394,7 @@ test('managed paths are explicit and WordPress.org release callers require WordP
       '.github/skills/code-review/SKILL.md',
       '.github/workflows/ci.yml',
       '.github/dependabot.yml',
+      '.github/workflows/dependabot-automerge.yml',
     ]);
 
     githubOnly.managed_paths.push('release');
@@ -407,12 +412,34 @@ test('rendered callers pin policy and explicitly map centrally scoped WordPress.
     synchronize({ root, target, policyRef, mode: 'apply' });
     const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
     const release = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
+    const dependabot = readFileSync(join(root, '.github/workflows/dependabot-automerge.yml'), 'utf8');
     assert.match(ci, /wordpress-plugin-ci\.yml@a{40}/);
     assert.match(release, /wordpress-plugin-release\.yml@a{40}/);
+    assert.match(dependabot, /wordpress-plugin-dependabot-automerge\.yml@a{40}/);
+    assert.match(dependabot, /workflow_run:/);
+    assert.doesNotMatch(dependabot, /pull_request_target/);
     assert.doesNotMatch(release, /secrets:\s+inherit/);
     assert.match(release, /STUTTTER_WORDPRESS_ORG_USERNAME: \$\{\{ secrets\.WORDPRESS_ORG_USERNAME \}\}/);
     assert.match(release, /STUTTTER_WORDPRESS_ORG_PASSWORD: \$\{\{ secrets\.WORDPRESS_ORG_PASSWORD \}\}/);
     assert.doesNotMatch(release, /^      WORDPRESS_ORG_(?:USERNAME|PASSWORD):/m);
+  } finally {
+    cleanup();
+  }
+});
+
+test('guarded auto-merge requires explicit complete policy and centrally managed CI', () => {
+  const { root, cleanup } = fixture();
+  const path = join(root, 'inventory.json');
+  try {
+    const incomplete = structuredClone(target);
+    delete incomplete.dependency_policy.allow_minor;
+    writeFileSync(path, JSON.stringify({ repositories: [incomplete] }));
+    assert.throws(() => loadInventory(path), /dependency_policy\.allow_minor must be boolean/);
+
+    const unmanaged = structuredClone(target);
+    unmanaged.managed_paths = ['dependabot'];
+    writeFileSync(path, JSON.stringify({ repositories: [unmanaged] }));
+    assert.throws(() => loadInventory(path), /auto_merge requires enabled fleet-managed CI/);
   } finally {
     cleanup();
   }
