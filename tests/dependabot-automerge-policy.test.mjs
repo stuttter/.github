@@ -54,6 +54,8 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /\.committer\.login == "web-flow"/);
   assert.match(reusable, /post-merge:/);
   assert.match(reusable, /event_type:"dependabot-post-merge-ci"/);
+  assert.match(reusable, /prior_run_id=.*max \/\/ 0/s);
+  assert.match(reusable, /\.id > \$prior_id/);
   assert.match(reusable, /event=repository_dispatch/);
   assert.match(reusable, /\.display_title == \$title/);
   assert.match(reusable, /\.head_sha == \$sha/);
@@ -68,6 +70,7 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /\.commit\.verification\.verified/);
   assert.match(reusable, /reviewThreads\(first:100\)/);
   assert.match(reusable, /concurrency:\n  group: wordpress-plugin-dependabot-automerge\n  queue: max/);
+  assert.match(reusable, /Evaluate exact dependency head[\s\S]*timeout-minutes: 30/);
   assert.match(reusable, /\$report\[0\]\.changed_files \| type/);
   assert.match(reusable, /commits\/\$\{encoded_branch\}.*EXPECTED_BASE_SHA/s);
   assert.match(reusable, /\(\.parents \| length\) == 1/);

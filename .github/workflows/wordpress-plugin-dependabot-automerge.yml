@@ -76,7 +76,7 @@ jobs:
     needs: enrollment
     if: ${{ needs.enrollment.outputs.active == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       merge_commit: ${{ steps.merge.outputs.merge_commit || steps.pull-request.outputs.merge_commit }}
     steps:
@@ -602,17 +602,40 @@ jobs:
           encoded_branch="$(jq --null-input --raw-output --arg value "${release_branch}" '$value | @uri')"
           test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" = "${MERGE_COMMIT}"
 
+          expected_title="Plugin CI for ${MERGE_COMMIT}"
+          prior_runs="$(gh api "repos/${TARGET_REPOSITORY}/actions/workflows/ci.yml/runs?event=repository_dispatch&per_page=100")"
+          prior_run_id="$(jq --raw-output \
+            '[.workflow_runs[] |
+              select(.event == "repository_dispatch" and
+                .display_title == $title and
+                .head_sha == $sha) |
+              .id] |
+             max // 0' \
+            --arg title "${expected_title}" \
+            --arg sha "${MERGE_COMMIT}" \
+            <<< "${prior_runs}")"
+          [[ "${prior_run_id}" =~ ^[0-9]+$ ]]
+
           dispatch="$(jq --null-input \
             --arg merge_commit "${MERGE_COMMIT}" \
             --arg source_run_id "${GITHUB_RUN_ID}" \
             '{event_type:"dependabot-post-merge-ci",client_payload:{merge_commit:$merge_commit,source_run_id:$source_run_id}}')"
           gh api --method POST "repos/${TARGET_REPOSITORY}/dispatches" --input - <<< "${dispatch}"
-          expected_title="Plugin CI for ${MERGE_COMMIT}"
 
           post_merge='pending'
           for _ in {1..120}; do
             runs="$(gh api "repos/${TARGET_REPOSITORY}/actions/workflows/ci.yml/runs?event=repository_dispatch&per_page=100")"
-            run="$(jq --compact-output '[.workflow_runs[] | select(.event == "repository_dispatch" and .display_title == $title and .head_sha == $sha)] | sort_by(.id) | last // null' --arg title "${expected_title}" --arg sha "${MERGE_COMMIT}" <<< "${runs}")"
+            run="$(jq --compact-output \
+              '[.workflow_runs[] |
+                select(.event == "repository_dispatch" and
+                  .display_title == $title and
+                  .head_sha == $sha and
+                  .id > $prior_id)] |
+               sort_by(.id) | last // null' \
+              --arg title "${expected_title}" \
+              --arg sha "${MERGE_COMMIT}" \
+              --argjson prior_id "${prior_run_id}" \
+              <<< "${runs}")"
             if [[ "${run}" != 'null' ]]; then
               status="$(jq --raw-output '.status' <<< "${run}")"
               conclusion="$(jq --raw-output '.conclusion // ""' <<< "${run}")"
