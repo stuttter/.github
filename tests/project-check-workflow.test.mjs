@@ -33,8 +33,9 @@ test('CI relaxes dependency hashes only after exact guarded Dependabot classific
   assert.match(classifier, /git fetch --no-tags --depth=1 origin "\$\{BASE_SHA\}"/u);
   assert.match(classifier, /git fetch --no-tags --depth=1 origin "\$\{HEAD_SHA\}"/u);
   assert.match(classifier, /git cat-file -e "\$\{HEAD_SHA\}\^\{commit\}"/u);
-  assert.match(classifier, /git archive "\$\{BASE_SHA\}" \| tar -x -C "\$\{base_dir\}"/u);
-  assert.match(classifier, /git archive "\$\{HEAD_SHA\}" \| tar -x -C "\$\{head_dir\}"/u);
+  assert.match(classifier, /git worktree add --detach "\$\{base_dir\}" "\$\{BASE_SHA\}"/u);
+  assert.match(classifier, /git worktree add --detach "\$\{head_dir\}" "\$\{HEAD_SHA\}"/u);
+  assert.doesNotMatch(classifier, /git archive/u);
   assert.match(classifier, /dependabot-policy\.mjs/u);
   assert.match(classifier, /--allow-unenrolled/u);
   assert.match(classifier, /\.enrolled == false/u);

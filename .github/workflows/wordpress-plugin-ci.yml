@@ -85,9 +85,8 @@ jobs:
           git cat-file -e "${HEAD_SHA}^{commit}"
           base_dir="${RUNNER_TEMP}/dependabot-base"
           head_dir="${RUNNER_TEMP}/dependabot-head"
-          mkdir -p "${base_dir}" "${head_dir}"
-          git archive "${BASE_SHA}" | tar -x -C "${base_dir}"
-          git archive "${HEAD_SHA}" | tar -x -C "${head_dir}"
+          git worktree add --detach "${base_dir}" "${BASE_SHA}"
+          git worktree add --detach "${head_dir}" "${HEAD_SHA}"
 
           node .portfolio-standard/scripts/dependabot-policy.mjs \
             --repository "${TARGET_REPOSITORY}" \
