@@ -90,6 +90,25 @@ test('retiring auto-merge removes only the fleet-managed caller', () => {
   }
 });
 
+test('disabling a target or its managed dependency path removes the fleet caller', () => {
+  for (const retire of [
+    (item) => { item.enabled = false; },
+    (item) => { item.managed_paths = item.managed_paths.filter((path) => path !== 'dependabot'); },
+  ]) {
+    const { root, cleanup } = fixture();
+    try {
+      synchronize({ root, target, policyRef, mode: 'apply' });
+      const retired = structuredClone(target);
+      retire(retired);
+      const applied = synchronize({ root, target: retired, policyRef, mode: 'apply' });
+      assert.ok(applied.changes.some(({ path, action }) => path === '.github/workflows/dependabot-automerge.yml' && action === 'remove'));
+      assert.equal(existsSync(join(root, '.github/workflows/dependabot-automerge.yml')), false);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
 test('retiring auto-merge preserves an unmarked repository workflow', () => {
   const { root, cleanup } = fixture();
   try {

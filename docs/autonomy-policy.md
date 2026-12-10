@@ -89,11 +89,15 @@ branch protection, and the repository-settings audit must stay clean before a
 managed caller is installed. GitHub therefore rejects the merge if the base
 changes after the final evidence check. If that protection drifts, remove the
 caller until provisioning restores it. The workflow also verifies that the
-resulting squash commit has the expected base as its only parent. GitHub suppresses ordinary push
-workflows for a merge made with `GITHUB_TOKEN`, so the same narrow token sends a
-`repository_dispatch` event containing the signed merge commit. The merge
+resulting squash commit has the expected base as its only parent. GitHub
+suppresses ordinary push workflows for a merge made with `GITHUB_TOKEN`, so the
+same narrow token sends a `repository_dispatch` event containing the signed
+merge commit. The merge
 workflow dispatches only while that commit is still the release-branch tip and
-accepts only a successful CI run whose head is that exact commit. A current
+accepts only a successful CI run whose head is that exact commit. Only the
+fleet-managed Plugin CI workflow is redispatched. Do not enroll a repository
+that relies on another release-branch `push` workflow until that
+workflow has an explicit, reviewed post-merge trigger. A current
 central-inventory check can revoke or tighten an older pinned caller but can
 never expand its pinned allow policy. GitHub's native FIFO concurrency queue
 serializes every evaluation and post-merge verification per repository without

@@ -223,6 +223,10 @@ export function desiredFiles(root, target, policyRef) {
   ]);
   if (target.enabled) files.set(managedSkillPath, readFileSync(resolve(scriptRoot, managedSkillPath), 'utf8'));
   const managed = new Set(target.managed_paths);
+  const managesDependabotAutoMerge = target.enabled === true &&
+    managed.has('ci') &&
+    managed.has('dependabot') &&
+    target.dependency_policy?.auto_merge === true;
   if (managed.has('ci')) files.set('.github/workflows/ci.yml', render(template('ci.yml'), values));
   if (managed.has('release')) files.set('.github/workflows/release.yml', render(template('release.yml'), values));
   if (managed.has('dependabot')) {
@@ -230,7 +234,7 @@ export function desiredFiles(root, target, policyRef) {
     const hasNpm = existsSync(resolve(root, 'package.json'));
     const suffix = hasComposer && hasNpm ? '-composer-npm' : hasComposer ? '-composer' : hasNpm ? '-npm' : '';
     files.set('.github/dependabot.yml', template(`dependabot${suffix}.yml`));
-    if (target.dependency_policy?.auto_merge === true) {
+    if (managesDependabotAutoMerge) {
       files.set('.github/workflows/dependabot-automerge.yml', render(template('dependabot-automerge.yml'), values));
     }
   }
@@ -288,7 +292,11 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
     writes.push({ relativePath, desired });
   }
 
-  if (target.dependency_policy?.auto_merge !== true) {
+  const managesDependabotAutoMerge = target.enabled === true &&
+    target.managed_paths.includes('ci') &&
+    target.managed_paths.includes('dependabot') &&
+    target.dependency_policy?.auto_merge === true;
+  if (!managesDependabotAutoMerge) {
     const relativePath = '.github/workflows/dependabot-automerge.yml';
     const safety = safeManagedPath(root, relativePath);
     if (safety.reason) {

@@ -43,9 +43,16 @@ jobs:
             --max-filesize 1048576 \
             "https://raw.githubusercontent.com/stuttter/.github/main/portfolio/plugins.json?enrollment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --output "${inventory}"
-          jq --exit-status --arg repository "${TARGET_REPOSITORY}" \
-            '[.repositories[] | select(.repository == $repository)] | length == 1' \
-            "${inventory}" > /dev/null
+          enrollment_count="$(jq --raw-output --arg repository "${TARGET_REPOSITORY}" \
+            '[.repositories[] | select(.repository == $repository)] | length' \
+            "${inventory}")"
+          [[ "${enrollment_count}" =~ ^[0-9]+$ ]]
+          if [[ "${enrollment_count}" -eq 0 ]]; then
+            echo 'active=false' >> "${GITHUB_OUTPUT}"
+            printf '### Dependabot auto-merge\n\nNo action: current central policy no longer enrolls this repository.\n' >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          test "${enrollment_count}" -eq 1
           if jq --exit-status --arg repository "${TARGET_REPOSITORY}" \
             '.repositories[] |
              select(.repository == $repository) |
@@ -354,12 +361,15 @@ jobs:
           checks_ready='false'
           for _ in {1..90}; do
             current_pull="$(gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}")"
-            jq --exit-status \
+            if ! jq --exit-status \
               --arg base "${EXPECTED_BASE_SHA}" \
               --arg head "${EXPECTED_HEAD_SHA}" \
               --arg branch "${release_branch}" \
               '.state == "open" and .draft == false and .base.ref == $branch and .base.sha == $base and .head.sha == $head' \
-              <<< "${current_pull}" > /dev/null
+              <<< "${current_pull}" > /dev/null; then
+              printf '### Dependabot auto-merge\n\nNo action: the pull request head or base moved during final check verification.\n' >> "${GITHUB_STEP_SUMMARY}"
+              exit 0
+            fi
 
             checks_file="${RUNNER_TEMP}/checks.json"
             gh api "repos/${TARGET_REPOSITORY}/commits/${EXPECTED_HEAD_SHA}/check-runs?per_page=100" > "${checks_file}"
@@ -601,6 +611,9 @@ jobs:
                 echo "Post-merge Plugin CI completed with ${conclusion}." >&2
                 exit 1
               fi
+            elif [[ "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" != "${MERGE_COMMIT}" ]]; then
+              echo 'The release branch moved before GitHub created exact-commit post-merge Plugin CI.' >&2
+              exit 1
             fi
             sleep 30
           done

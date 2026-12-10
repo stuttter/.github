@@ -62,6 +62,7 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /raw\.githubusercontent\.com\/stuttter\/\.github\/main\/portfolio\/plugins\.json/);
   assert.match(reusable, /--max-filesize 1048576/);
   assert.match(reusable, /needs\.enrollment\.outputs\.active == 'true'/);
+  assert.match(reusable, /current central policy no longer enrolls this repository/);
   assert.match(reusable, /CURRENT_ALLOW_MINOR/);
   assert.match(reusable, /CURRENT_RELEASE_BRANCH/);
   assert.match(reusable, /release_branch=\\\(\.manifest\.release_branch \/\/ "main"\)/);
@@ -78,6 +79,7 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.doesNotMatch(caller, /concurrency:/);
   assert.match(reusable, /merged_by\.login == "github-actions\[bot\]"/);
   assert.match(reusable, /Recovery: pull request/);
+  assert.match(reusable, /head or base moved during final check verification/);
   assert.doesNotMatch(reusable, /updatePullRequestBranch/);
   assert.doesNotMatch(reusable, /event_type:"dependabot-refresh"/);
   assert.match(reusable, /lacks successful exact-commit post-merge Plugin CI/);
@@ -95,4 +97,5 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.doesNotMatch(reusable, /branches\/\$\{encoded_branch\}\/protection/);
   assert.doesNotMatch(reusable, /--admin/);
   assert.doesNotMatch(reusable, /npm (?:ci|install)|composer install/);
+  assert.match(reusable, /release branch moved before GitHub created exact-commit post-merge Plugin CI/);
 });

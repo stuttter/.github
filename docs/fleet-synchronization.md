@@ -44,11 +44,14 @@ merging the unchanged signed head. It then sends the existing read-only CI
 caller a signed merge commit through a bounded `repository_dispatch` and
 verifies that the run head is that exact release-branch tip. GitHub's native
 FIFO concurrency queue serializes evaluations and post-merge verification per
-repository without occupying a runner or canceling an older pending run. After
-verification, later pull request branch updates remain Dependabot's
-responsibility. Dependabot checks version-update pull requests on its configured
-schedule and refreshes conflicts after base-branch changes, so a non-conflicting
-stale pull request may wait for the next scheduled check. Any update triggers
+repository without occupying a runner or canceling an older pending run. Only
+the fleet-managed Plugin CI workflow is redispatched after a token-authored
+merge. A repository that relies on another release-branch `push` workflow must
+remain unenrolled until that workflow has an explicit reviewed post-merge
+trigger. After verification, later pull request branch updates remain
+Dependabot's responsibility. Dependabot checks version-update pull requests on
+its configured schedule and refreshes conflicts after base-branch changes, so a
+non-conflicting stale pull request may wait for the next scheduled check. Any update triggers
 the normal protected `pull_request` CI path. The
 privileged workflow never writes those branches or dispatches substitute pull
 request CI. A later dependency merge is blocked when the current tip came from
