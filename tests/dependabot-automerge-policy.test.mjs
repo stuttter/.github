@@ -43,7 +43,7 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /classify-dependabot-update\.mjs/);
   assert.match(reusable, /--match-head-commit "\$\{EXPECTED_HEAD_SHA\}"/);
   assert.doesNotMatch(reusable, /\n\s+--auto\s/);
-  assert.match(reusable, /--disable-auto/);
+  assert.doesNotMatch(reusable, /--disable-auto/);
   assert.match(reusable, /checks: read/);
   assert.match(reusable, /mergeable_state == "clean"/);
   assert.match(reusable, /rules\/branches\/\$\{encoded_branch\}/);
@@ -63,8 +63,15 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /current-portfolio-before-merge\.json/);
   assert.match(reusable, /\.commit\.verification\.verified/);
   assert.match(reusable, /reviewThreads\(first:100\)/);
-  assert.match(reusable, /group: dependabot-automerge-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.base\.sha \}\}/);
+  assert.match(reusable, /Wait for earlier dependency evaluations/);
+  assert.match(reusable, /status=queued&per_page=100/);
+  assert.match(reusable, /status=in_progress&per_page=100/);
+  assert.match(reusable, /\.id < \$current/);
+  assert.doesNotMatch(reusable, /concurrency:/);
   assert.doesNotMatch(caller, /concurrency:/);
+  assert.match(reusable, /merged_by\.login == "github-actions\[bot\]"/);
+  assert.match(reusable, /lacks successful exact-commit post-merge Plugin CI/);
+  assert.doesNotMatch(reusable, /\.allow_auto_merge == true/);
   assert.match(caller, /workflow_run\.actor\.login == 'dependabot\[bot\]'/);
   assert.match(caller, /head\.repo\.id == github\.event\.repository\.id/);
   assert.match(ciCaller, /repository_dispatch:/);

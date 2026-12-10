@@ -42,9 +42,13 @@ dependency classifier, verifies every required check, signed commit, review
 thread, repository merge setting, and effective signed-commit rule before
 merging the unchanged signed head. It then sends the existing read-only CI
 caller a signed merge commit through a bounded `repository_dispatch` and
-verifies that the run head is that exact release-branch tip. A deny-only lookup
-of the current central inventory revokes or tightens stale pinned callers when
-a repository is disabled, unenrolled, or moved to a narrower dependency class.
+verifies that the run head is that exact release-branch tip. A read-only queue
+waits for every older managed run, so evaluations and post-merge verification
+are serialized per repository without dropping queued updates. A later
+dependency merge is blocked when the current tip came from this automation but
+lacks a successful exact-commit post-merge CI record. A deny-only lookup of the
+current central inventory revokes or tightens stale pinned callers when a
+repository is disabled, unenrolled, or moved to a narrower dependency class.
 The synchronizer removes a retired managed caller. A denied dependency diff is
 an expected no-op, not an automation failure, and the normal human review path
 remains available.
