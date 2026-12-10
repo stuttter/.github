@@ -23,12 +23,16 @@ test('CI project matrix comes only from immutable central policy', () => {
 });
 
 test('CI relaxes dependency hashes only after exact guarded Dependabot classification', () => {
+  const metadataCheckout = workflowStep(ci, 'Check out plugin');
+  assert.doesNotMatch(metadataCheckout, /github\.event\.pull_request\.head\.sha/u);
   const classifier = workflowStep(ci, 'Classify guarded Dependabot dependency change');
   assert.match(classifier, /EVENT_ACTOR: \$\{\{ github\.actor \}\}/u);
   assert.match(classifier, /PULL_REQUEST_AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}/u);
   assert.match(classifier, /test "\$\{BASE_REPOSITORY_ID\}" = "\$\{TARGET_REPOSITORY_ID\}"/u);
   assert.match(classifier, /test "\$\{HEAD_REPOSITORY_ID\}" = "\$\{TARGET_REPOSITORY_ID\}"/u);
-  assert.match(classifier, /test "\$\(git rev-parse HEAD\)" = "\$\{HEAD_SHA\}"/u);
+  assert.match(classifier, /git fetch --no-tags --depth=1 origin "\$\{BASE_SHA\}"/u);
+  assert.match(classifier, /git fetch --no-tags --depth=1 origin "\$\{HEAD_SHA\}"/u);
+  assert.match(classifier, /git cat-file -e "\$\{HEAD_SHA\}\^\{commit\}"/u);
   assert.match(classifier, /git archive "\$\{BASE_SHA\}" \| tar -x -C "\$\{base_dir\}"/u);
   assert.match(classifier, /git archive "\$\{HEAD_SHA\}" \| tar -x -C "\$\{head_dir\}"/u);
   assert.match(classifier, /dependabot-policy\.mjs/u);

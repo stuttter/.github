@@ -42,7 +42,6 @@ jobs:
       - name: Check out plugin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Check out portfolio standard
@@ -79,9 +78,11 @@ jobs:
           [[ "${TARGET_REPOSITORY_ID}" =~ ^[1-9][0-9]*$ ]]
           test "${BASE_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
           test "${HEAD_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
-          test "$(git rev-parse HEAD)" = "${HEAD_SHA}"
 
           git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          git fetch --no-tags --depth=1 origin "${HEAD_SHA}"
+          git cat-file -e "${BASE_SHA}^{commit}"
+          git cat-file -e "${HEAD_SHA}^{commit}"
           base_dir="${RUNNER_TEMP}/dependabot-base"
           head_dir="${RUNNER_TEMP}/dependabot-head"
           mkdir -p "${base_dir}" "${head_dir}"
