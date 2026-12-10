@@ -37,9 +37,13 @@ An inventory target may separately opt in to the guarded dependency policy.
 That adds a thin `workflow_run` caller which starts only after the managed,
 read-only `Plugin CI` workflow succeeds. The immutable reusable workflow reads
 the exact base and head without executing repository code, applies the central
-dependency classifier, verifies every required check and repository protection,
-and merges only the unchanged signed head. A denied dependency diff is an
-expected no-op, not an automation failure.
+dependency classifier, verifies every required check, signed commit, review
+thread, repository merge setting, and effective signed-commit rule, and opens a
+required pending merge gate on the unchanged signed head. Only an
+eligible exact head receives server-side auto-merge; the workflow then completes
+the gate and verifies the resulting signed merge and push CI. A denied
+dependency diff is an expected no-op, not an automation failure, and its gate is
+completed so the normal human review path remains available.
 
 ## Local audit and application
 
@@ -141,7 +145,8 @@ Repository settings are reconciled separately from file synchronization. The
 settings provisioner selects only enabled targets whose `managed_paths`
 include `ci`, then derives their required status checks from the immutable
 inventory, including syntax versions, enrolled project checks,
-Plugin Check, WordPress integration cells, and the production artifact. A
+Plugin Check, WordPress integration cells, the production artifact, and the
+guarded Dependabot merge gate for enrolled repositories. A
 repository-specific workflow may contribute an explicit extra required check,
 but only through `protection.extra_required_checks` in the reviewed inventory.
 

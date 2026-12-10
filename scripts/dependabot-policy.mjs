@@ -2,7 +2,7 @@
 
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { requiredCheckContexts } from './provision-repository-settings.mjs';
+import { dependabotAutomergeCheckContext, requiredCheckContexts } from './provision-repository-settings.mjs';
 import { loadInventory } from './sync-plugin-standards.mjs';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,6 +29,7 @@ export function resolveDependabotPolicy(inventory, repository) {
       allow_minor: target.dependency_policy.allow_minor,
       sync_pnpm_lock: target.dependency_policy.sync_pnpm_lock,
     },
+    gate_check: dependabotAutomergeCheckContext,
     required_checks: requiredCheckContexts(target),
   };
 }

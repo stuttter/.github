@@ -80,11 +80,15 @@ privileged executable code even when a bot authored them.
 
 Guarded auto-merge runs only after the read-only CI workflow completes. It
 never uses `pull_request_target`, never executes code from the dependency branch
-with a write token, and never leaves auto-merge armed across later commits.
-Immediately before an exact-head squash merge, it independently reruns the
-classifier and verifies signatures, required checks, protection settings,
-review state, and resolved conversations. Any head movement or missing evidence
-stops the merge.
+with a write token, and never leaves auto-merge armed across later commits. A
+required custom check remains pending while the trusted workflow independently
+reruns the classifier and verifies signatures, required checks, effective
+signed-commit rules, repository settings, review state, and resolved
+conversations. The workflow enables server-side auto-merge only while that
+custom check is the remaining blocker, then completes the check. This keeps the
+merge on GitHub's protected path so the resulting push starts the ordinary
+post-merge CI workflow. Any head movement, missing evidence, delayed merge, or
+failed post-merge CI stops the automation and is reported as a failure.
 
 The initial classifier is deliberately narrower: it freezes dependency-graph
 membership, binds npm tarballs to their exact package name and version, and
