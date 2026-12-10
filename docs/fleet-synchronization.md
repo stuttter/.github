@@ -42,11 +42,12 @@ dependency classifier, verifies every required check, signed commit, review
 thread, repository merge setting, and effective signed-commit rule before
 merging the unchanged signed head. It then sends the existing read-only CI
 caller a signed merge commit through a bounded `repository_dispatch` and
-verifies that the run head is that exact release-branch tip. A bounded read-only
-queue waits for every older managed run, so evaluations and post-merge
-verification are serialized per repository without GitHub canceling an older
-pending run. A timed-out queue fails visibly for maintenance. A later dependency
-merge is blocked when the current tip came from this automation but lacks a
+verifies that the run head is that exact release-branch tip. GitHub's native
+FIFO concurrency queue serializes evaluations and post-merge verification per
+repository without occupying a runner or canceling an older pending run. After
+verification, GitHub rebases any remaining behind Dependabot branches so their
+new heads receive fresh Plugin CI. A later dependency merge is blocked when the
+current tip came from this automation but lacks a
 successful exact-commit post-merge CI record. A deny-only lookup of the current
 central inventory revokes or tightens stale pinned callers when a repository is
 disabled, unenrolled, or moved to a narrower dependency class. The synchronizer
@@ -56,9 +57,10 @@ available.
 
 If post-merge Plugin CI times out or fails for an environmental reason, rerun
 the failed job after the environment recovers. The job dispatches and verifies
-Plugin CI again for the same signed merge commit. If the queue itself reaches
-its five-hour maintenance limit, ask Dependabot to rebase the still-open pull
-request so a fresh successful Plugin CI run starts a new guarded evaluation.
+Plugin CI again for the same signed merge commit. If the merge succeeded before
+the workflow recorded its output, rerunning the failed evaluation recognizes
+that exact GitHub Actions merge at the current signed tip and resumes post-merge
+verification without merging again.
 
 ## Local audit and application
 

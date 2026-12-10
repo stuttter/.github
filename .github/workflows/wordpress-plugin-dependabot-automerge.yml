@@ -10,52 +10,13 @@ permissions:
   pull-requests: write
   statuses: read
 
+concurrency:
+  group: wordpress-plugin-dependabot-automerge
+  queue: max
+
 jobs:
-  queue:
-    name: Wait for earlier dependency evaluations
-    runs-on: ubuntu-latest
-    timeout-minutes: 305
-    permissions:
-      actions: read
-    steps:
-      - name: Serialize managed repository runs without dropping work
-        env:
-          CURRENT_RUN_ATTEMPT: ${{ github.run_attempt }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
-          TARGET_REPOSITORY: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "${CURRENT_RUN_ATTEMPT}" = '1'
-          [[ "${CURRENT_RUN_ID}" =~ ^[1-9][0-9]*$ ]]
-          [[ "${TARGET_REPOSITORY}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
-
-          queue_file="${RUNNER_TEMP}/dependabot-runs.json"
-          for _ in {1..150}; do
-            gh api \
-              "repos/${TARGET_REPOSITORY}/actions/workflows/dependabot-automerge.yml/runs?per_page=100" \
-              > "${queue_file}"
-            older="$(jq --raw-output --argjson current "${CURRENT_RUN_ID}" \
-              '[.workflow_runs[] |
-                select(.event == "workflow_run" and
-                  .status != "completed" and
-                  .id < $current)] |
-               length' \
-              "${queue_file}")"
-            [[ "${older}" =~ ^[0-9]+$ ]]
-            if [[ "${older}" == '0' ]]; then
-              exit 0
-            fi
-            sleep 120
-          done
-
-          echo 'Timed out waiting for earlier managed dependency evaluations.' >&2
-          exit 1
-
   enrollment:
     name: Verify current central enrollment
-    needs: queue
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -117,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      merge_commit: ${{ steps.merge.outputs.merge_commit }}
+      merge_commit: ${{ steps.merge.outputs.merge_commit || steps.pull-request.outputs.merge_commit }}
     steps:
       - name: Validate trusted workflow event
         id: event
@@ -217,6 +178,28 @@ jobs:
              .base.repo.full_name == $repository and
              .head.repo.full_name == $repository' \
             "${pull_request_file}" > /dev/null
+
+          recovery_commit="$(jq --raw-output \
+            --arg branch "${release_branch}" \
+            --arg head "${EXPECTED_HEAD_SHA}" \
+            'select(.state == "closed" and
+              .merged == true and
+              .merged_by.login == "github-actions[bot]" and
+              .base.ref == $branch and
+              .head.sha == $head) |
+             .merge_commit_sha // ""' \
+            "${pull_request_file}")"
+          if [[ -n "${recovery_commit}" ]]; then
+            [[ "${recovery_commit}" =~ ^[0-9a-f]{40}$ ]]
+            encoded_branch="$(jq --null-input --raw-output --arg value "${release_branch}" '$value | @uri')"
+            test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" = "${recovery_commit}"
+            {
+              echo 'applicable=false'
+              echo "merge_commit=${recovery_commit}"
+            } >> "${GITHUB_OUTPUT}"
+            printf '### Dependabot auto-merge\n\nRecovery: pull request #%s already merged at the current signed tip. Post-merge Plugin CI verification will resume.\n' "${PULL_REQUEST}" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
 
           if ! jq --exit-status \
             --arg base "${EXPECTED_BASE_SHA}" \
@@ -359,7 +342,10 @@ jobs:
              .allow_rebase_merge == false' \
             "${repository_file}" > /dev/null
 
-          test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" = "${EXPECTED_BASE_SHA}"
+          if [[ "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" != "${EXPECTED_BASE_SHA}" ]]; then
+            printf '### Dependabot auto-merge\n\nNo action: the release branch moved after the successful CI run.\n' >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
           rules_file="${RUNNER_TEMP}/effective-rules.json"
           gh api "repos/${TARGET_REPOSITORY}/rules/branches/${encoded_branch}?per_page=100" > "${rules_file}"
           jq --exit-status 'any(.[]; .type == "required_signatures")' "${rules_file}" > /dev/null
@@ -497,7 +483,10 @@ jobs:
              .mergeable == true and
              .mergeable_state == "clean"' \
             "${pull_request_file}" > /dev/null
-          test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" = "${EXPECTED_BASE_SHA}"
+          if [[ "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" != "${EXPECTED_BASE_SHA}" ]]; then
+            printf '### Dependabot auto-merge\n\nNo action: the release branch moved during final evidence verification.\n' >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
 
           gh pr merge "${PULL_REQUEST}" \
             --repo "${TARGET_REPOSITORY}" \
@@ -543,6 +532,7 @@ jobs:
     permissions:
       actions: read
       contents: write
+      pull-requests: write
     steps:
       - name: Dispatch and verify exact post-merge Plugin CI
         env:
@@ -586,3 +576,59 @@ jobs:
           done
           test "${post_merge}" = 'success'
           printf '### Dependabot auto-merge\n\nVerified the signed merge commit and successful exact-commit post-merge Plugin CI.\n' >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Rebase remaining Dependabot pull requests onto verified tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          owner="${TARGET_REPOSITORY%%/*}"
+          name="${TARGET_REPOSITORY#*/}"
+          release_branch="$(gh api "repos/${TARGET_REPOSITORY}" --jq '.default_branch')"
+          [[ "${release_branch}" =~ ^[A-Za-z0-9._/-]+$ ]]
+          pulls_file="${RUNNER_TEMP}/remaining-dependabot-pulls.json"
+          # GraphQL variables must reach GitHub literally.
+          # shellcheck disable=SC2016
+          gh api graphql \
+            -f owner="${owner}" \
+            -f name="${name}" \
+            -f branch="${release_branch}" \
+            -f query='query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){pullRequests(first:100,states:OPEN,baseRefName:$branch){nodes{id number isDraft headRefOid mergeStateStatus author{login} headRepository{nameWithOwner}}pageInfo{hasNextPage}}}}' \
+            > "${pulls_file}"
+          jq --exit-status '.data.repository.pullRequests.pageInfo.hasNextPage == false' "${pulls_file}" > /dev/null
+
+          failed='false'
+          while IFS=$'\t' read -r pull_request_id pull_request_number expected_head; do
+            [[ "${pull_request_number}" =~ ^[1-9][0-9]*$ ]]
+            [[ "${expected_head}" =~ ^[0-9a-f]{40}$ ]]
+            response_file="${RUNNER_TEMP}/rebase-${pull_request_number}.json"
+            # shellcheck disable=SC2016
+            if gh api graphql \
+              -f pullRequestId="${pull_request_id}" \
+              -f expectedHeadOid="${expected_head}" \
+              -f query='mutation($pullRequestId:ID!,$expectedHeadOid:GitObjectID!){updatePullRequestBranch(input:{pullRequestId:$pullRequestId,expectedHeadOid:$expectedHeadOid,updateMethod:REBASE}){pullRequest{id headRefOid}}}' \
+              > "${response_file}"; then
+              printf 'Rebased Dependabot pull request #%s onto the verified release-branch tip.\n' "${pull_request_number}" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+
+            current_pull="$(gh api "repos/${TARGET_REPOSITORY}/pulls/${pull_request_number}")"
+            if jq --exit-status --arg head "${expected_head}" \
+              '.state != "open" or .head.sha != $head' \
+              <<< "${current_pull}" > /dev/null; then
+              printf 'No rebase needed for pull request #%s because its state or head already changed.\n' "${pull_request_number}" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+            failed='true'
+            printf 'Could not rebase still-open Dependabot pull request #%s.\n' "${pull_request_number}" >&2
+          done < <(jq --raw-output --arg repository "${TARGET_REPOSITORY}" '
+            .data.repository.pullRequests.nodes[] |
+            select((.author.login == "dependabot" or .author.login == "dependabot[bot]") and
+              .isDraft == false and
+              .headRepository.nameWithOwner == $repository and
+              .mergeStateStatus == "BEHIND") |
+            [.id, .number, .headRefOid] | @tsv
+          ' "${pulls_file}")
+          test "${failed}" = 'false'

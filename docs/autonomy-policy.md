@@ -90,10 +90,11 @@ workflows for a merge made with `GITHUB_TOKEN`, so the same narrow token sends a
 workflow dispatches only while that commit is still the release-branch tip and
 accepts only a successful CI run whose head is that exact commit. A current
 central-inventory check can revoke or tighten an older pinned caller but can
-never expand its pinned allow policy. A bounded read-only run queue serializes
-every evaluation and post-merge verification per repository without GitHub
-canceling an older pending run. A timed-out queue fails visibly for maintenance
-instead of merging. When a release-branch tip was merged from a Dependabot pull
+never expand its pinned allow policy. GitHub's native FIFO concurrency queue
+serializes every evaluation and post-merge verification per repository without
+occupying a runner or canceling an older pending run. After verification, GitHub
+rebases any remaining behind Dependabot branches so their new heads receive
+fresh Plugin CI. When a release-branch tip was merged from a Dependabot pull
 request by GitHub Actions, every later dependency merge requires its successful
 exact-commit post-merge CI record. Any head movement, missing evidence, delayed
 merge, or failed post-merge CI therefore stops the automation and is reported
