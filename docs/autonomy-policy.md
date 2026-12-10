@@ -96,19 +96,14 @@ central-inventory check can revoke or tighten an older pinned caller but can
 never expand its pinned allow policy. GitHub's native FIFO concurrency queue
 serializes every evaluation and post-merge verification per repository without
 occupying a runner or canceling an older pending run. After verification, GitHub
-sends a bounded refresh event to a separate managed workflow. That workflow is
-the only caller with `actions: write`, and it can dispatch only the managed,
-read-only `ci.yml` workflow. It rebases stale same-repository Dependabot branches
-whose diffs stay within the bounded Composer and npm dependency-file set, then
-binds each new Plugin CI run to its exact pull request number, base commit, and
-head commit. GitHub Actions and other ineligible pull requests remain untouched.
-Rebase conflicts remain with Dependabot and do not turn the already verified
-merge into a failure. Unexpected refresh API failures fail the workflow instead
-of being reported as conflicts. When a release-branch tip was
+leaves later pull request branch updates to Dependabot. Those updates trigger the
+normal protected `pull_request` CI path before another guarded evaluation. The
+privileged workflow never writes a pull request branch, dispatches substitute
+pull request CI, or needs `actions: write`. When a release-branch tip was
 merged from a Dependabot pull request by GitHub Actions, every later dependency
-merge requires its successful exact-commit post-merge CI record. Any head movement,
-missing evidence, delayed merge, or failed post-merge CI therefore stops the
-automation and is recorded as a failure or explicit no-action.
+merge requires its successful exact-commit post-merge CI record. Any head
+movement, missing evidence, delayed merge, or failed post-merge CI therefore
+stops the automation and is recorded as a failure or explicit no-action.
 
 The initial classifier is deliberately narrower: it freezes dependency-graph
 membership, binds npm tarballs to their exact package name and version, and

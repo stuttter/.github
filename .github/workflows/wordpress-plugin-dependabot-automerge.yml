@@ -87,12 +87,10 @@ jobs:
           BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.pull_requests[0].head.repo.id }}
           HEAD_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
-          GH_TOKEN: ${{ github.token }}
           POLICY_REF: ${{ job.workflow_sha }}
           PULL_REQUEST: ${{ github.event.workflow_run.pull_requests[0].number }}
           RUN_ACTOR: ${{ github.event.workflow_run.actor.login }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          RUN_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.head_repository.id }}
           RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -103,66 +101,23 @@ jobs:
         run: |
           set -euo pipefail
           [[ "${POLICY_REF}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${PULL_REQUEST}" =~ ^[1-9][0-9]*$ ]]
           [[ "${TARGET_REPOSITORY_ID}" =~ ^[1-9][0-9]*$ ]]
           [[ "${TARGET_REPOSITORY}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
           test "${WORKFLOW_NAME}" = 'Plugin CI'
+          test "${RUN_EVENT}" = 'pull_request'
+          test "${RUN_ACTOR}" = 'dependabot[bot]'
           test "${RUN_CONCLUSION}" = 'success'
+          test "${BASE_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
+          test "${HEAD_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
           test "${RUN_HEAD_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
-
-          # Environment values intentionally initialize the normalized event fields.
-          # shellcheck disable=SC2153
-          base_sha="${BASE_SHA}"
-          # shellcheck disable=SC2153
-          head_sha="${HEAD_SHA}"
-          # shellcheck disable=SC2153
-          pull_request="${PULL_REQUEST}"
-          if [[ "${RUN_EVENT}" == 'pull_request' ]]; then
-            test "${RUN_ACTOR}" = 'dependabot[bot]'
-            test "${BASE_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
-            test "${HEAD_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
-          elif [[ "${RUN_EVENT}" == 'workflow_dispatch' ]]; then
-            test "${RUN_ACTOR}" = 'github-actions[bot]'
-            [[ "${RUN_HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
-            title_pattern='^Plugin CI for Dependabot update #([1-9][0-9]*) at ([0-9a-f]{40})\.\.([0-9a-f]{40})$'
-            [[ "${RUN_DISPLAY_TITLE}" =~ ${title_pattern} ]]
-            pull_request="${BASH_REMATCH[1]}"
-            base_sha="${BASH_REMATCH[2]}"
-            head_sha="${BASH_REMATCH[3]}"
-            test "${head_sha}" = "${RUN_HEAD_SHA}"
-            dispatched_pull_file="${RUNNER_TEMP}/dispatched-pull-request.json"
-            gh api "repos/${TARGET_REPOSITORY}/pulls/${pull_request}" > "${dispatched_pull_file}"
-            jq --exit-status \
-              --arg base "${base_sha}" \
-              --arg head "${head_sha}" \
-              --arg repository "${TARGET_REPOSITORY}" \
-              --argjson repository_id "${TARGET_REPOSITORY_ID}" \
-              '.draft == false and
-               .user.login == "dependabot[bot]" and
-               .base.repo.id == $repository_id and
-               .head.repo.id == $repository_id and
-               .base.repo.full_name == $repository and
-               .head.repo.full_name == $repository and
-               .head.sha == $head and
-               ((.state == "open" and .base.sha == $base) or
-                (.state == "closed" and
-                 .merged == true and
-                 .merged_by.login == "github-actions[bot]" and
-                 (.merge_commit_sha | type) == "string" and
-                 (.merge_commit_sha | test("^[0-9a-f]{40}$"))))' \
-              "${dispatched_pull_file}" > /dev/null
-          else
-            echo "Unsupported Plugin CI event: ${RUN_EVENT}." >&2
-            exit 1
-          fi
-
-          [[ "${base_sha}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${head_sha}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${pull_request}" =~ ^[1-9][0-9]*$ ]]
-          test "${RUN_HEAD_SHA}" = "${head_sha}"
+          test "${RUN_HEAD_SHA}" = "${HEAD_SHA}"
           {
-            echo "base_sha=${base_sha}"
-            echo "head_sha=${head_sha}"
-            echo "number=${pull_request}"
+            echo "base_sha=${BASE_SHA}"
+            echo "head_sha=${HEAD_SHA}"
+            echo "number=${PULL_REQUEST}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Check out immutable portfolio policy
@@ -651,9 +606,4 @@ jobs:
             sleep 30
           done
           test "${post_merge}" = 'success'
-          refresh_dispatch="$(jq --null-input \
-            --arg merge_commit "${MERGE_COMMIT}" \
-            --arg source_run_id "${GITHUB_RUN_ID}" \
-            '{event_type:"dependabot-refresh",client_payload:{merge_commit:$merge_commit,source_run_id:$source_run_id}}')"
-          gh api --method POST "repos/${TARGET_REPOSITORY}/dispatches" --input - <<< "${refresh_dispatch}"
-          printf '### Dependabot auto-merge\n\nVerified the signed merge commit and successful exact-commit post-merge Plugin CI. Queued a separately permissioned refresh of remaining Dependabot heads.\n' >> "${GITHUB_STEP_SUMMARY}"
+          printf '### Dependabot auto-merge\n\nVerified the signed merge commit and successful exact-commit post-merge Plugin CI.\n' >> "${GITHUB_STEP_SUMMARY}"

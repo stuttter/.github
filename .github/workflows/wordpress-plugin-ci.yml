@@ -18,21 +18,6 @@ on:
         required: false
         type: boolean
         default: true
-      dependabot-pr-number:
-        description: Dependabot pull request number for a trusted workflow dispatch.
-        required: false
-        type: string
-        default: ''
-      dependabot-base-sha:
-        description: Exact release-branch base for a trusted workflow dispatch.
-        required: false
-        type: string
-        default: ''
-      dependabot-head-sha:
-        description: Exact Dependabot head for a trusted workflow dispatch.
-        required: false
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -42,9 +27,6 @@ jobs:
     name: Metadata
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
     outputs:
       project-check-matrix: ${{ steps.project-policy.outputs.matrix }}
       plugin_check: ${{ steps.integration-policy.outputs.plugin_check }}
@@ -55,36 +37,6 @@ jobs:
           POLICY_REF: ${{ job.workflow_sha }}
         shell: bash
         run: '[[ "${POLICY_REF}" =~ ^[0-9a-f]{40}$ ]]'
-
-      - name: Validate trusted Dependabot workflow dispatch
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        env:
-          BASE_SHA: ${{ inputs.dependabot-base-sha }}
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ inputs.dependabot-head-sha }}
-          PULL_REQUEST: ${{ inputs.dependabot-pr-number }}
-          TARGET_REPOSITORY: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${PULL_REQUEST}" =~ ^[1-9][0-9]*$ ]]
-          test "${GITHUB_SHA}" = "${HEAD_SHA}"
-          pull_request_file="${RUNNER_TEMP}/dispatched-pull-request.json"
-          gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}" > "${pull_request_file}"
-          jq --exit-status \
-            --arg base "${BASE_SHA}" \
-            --arg head "${HEAD_SHA}" \
-            --arg repository "${TARGET_REPOSITORY}" \
-            '.state == "open" and
-             .draft == false and
-             .user.login == "dependabot[bot]" and
-             .base.repo.full_name == $repository and
-             .head.repo.full_name == $repository and
-             .base.sha == $base and
-             .head.sha == $head' \
-            "${pull_request_file}" > /dev/null
 
       - name: Check out plugin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,16 +131,16 @@ jobs:
           persist-credentials: false
 
       - name: Validate pull request base reference
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'pull_request' }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.dependabot-base-sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: '[[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]]'
 
       - name: Fetch pull request base commit
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'pull_request' }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.dependabot-base-sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: git fetch --no-tags --depth=1 origin "${BASE_SHA}"
 
@@ -201,9 +153,9 @@ jobs:
           persist-credentials: false
 
       - name: Reject static-analysis baseline growth
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'pull_request' }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.dependabot-base-sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           TARGET_REPOSITORY: ${{ github.repository }}
         run: node .portfolio-standard/scripts/check-static-analysis-baselines.mjs "${BASE_SHA}" --central-phpcs --repository "${TARGET_REPOSITORY}"
 

@@ -232,7 +232,6 @@ export function desiredFiles(root, target, policyRef) {
     files.set('.github/dependabot.yml', template(`dependabot${suffix}.yml`));
     if (target.dependency_policy?.auto_merge === true) {
       files.set('.github/workflows/dependabot-automerge.yml', render(template('dependabot-automerge.yml'), values));
-      files.set('.github/workflows/dependabot-refresh.yml', render(template('dependabot-refresh.yml'), values));
     }
   }
   return files;
@@ -290,19 +289,15 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
   }
 
   if (target.dependency_policy?.auto_merge !== true) {
-    for (const relativePath of [
-      '.github/workflows/dependabot-automerge.yml',
-      '.github/workflows/dependabot-refresh.yml',
-    ]) {
-      const safety = safeManagedPath(root, relativePath);
-      if (safety.reason) {
-        conflicts.push({ path: relativePath, reason: safety.reason });
-      } else if (existsSync(safety.path)) {
-        const current = readFileSync(safety.path, 'utf8');
-        if (current.startsWith(`${managedMarker}\n`)) {
-          changes.push({ path: relativePath, action: 'remove' });
-          removals.push(relativePath);
-        }
+    const relativePath = '.github/workflows/dependabot-automerge.yml';
+    const safety = safeManagedPath(root, relativePath);
+    if (safety.reason) {
+      conflicts.push({ path: relativePath, reason: safety.reason });
+    } else if (existsSync(safety.path)) {
+      const current = readFileSync(safety.path, 'utf8');
+      if (current.startsWith(`${managedMarker}\n`)) {
+        changes.push({ path: relativePath, action: 'remove' });
+        removals.push(relativePath);
       }
     }
   }

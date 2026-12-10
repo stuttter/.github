@@ -63,10 +63,7 @@ test('integration and Plugin Check are credential-free artifact gates', () => {
 
 test('repository dispatch keeps the complete non-PR CI matrix active', () => {
   assert.doesNotMatch(workflow, /^    if:.*github\.event_name/gmu);
-  assert.equal((workflow.match(/^        if: \$\{\{ github\.event_name == 'pull_request' \|\| github\.event_name == 'workflow_dispatch' \}\}/gmu) || []).length, 3);
-  assert.match(workflow, /Validate trusted Dependabot workflow dispatch/u);
-  assert.match(workflow, /\.base\.sha == \$base and/u);
-  assert.match(workflow, /\.head\.sha == \$head/u);
+  assert.equal((workflow.match(/^        if: \$\{\{ github\.event_name == 'pull_request' \}\}/gmu) || []).length, 3);
   assert.match(workflow, /needs: \[metadata, syntax, quality, project-checks, plugin-check, wordpress-integration\]/u);
 });
 

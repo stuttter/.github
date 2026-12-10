@@ -43,7 +43,6 @@ test('audit reports missing managed files without writing', () => {
       '.github/workflows/release.yml',
       '.github/dependabot.yml',
       '.github/workflows/dependabot-automerge.yml',
-      '.github/workflows/dependabot-refresh.yml',
     ]);
     assert.equal(result.conflicts.length, 0);
     assert.equal(existsSync(join(root, '.github')), false);
@@ -57,7 +56,7 @@ test('apply creates deterministic files and becomes clean', () => {
   const { root, cleanup } = fixture();
   try {
     const first = synchronize({ root, target, policyRef, mode: 'apply' });
-    assert.equal(first.changes.length, 7);
+    assert.equal(first.changes.length, 6);
     const second = synchronize({ root, target, policyRef, mode: 'audit' });
     assert.equal(second.clean, true);
     assert.match(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'), /php-versions: '\["7\.4","8\.4"\]'/);
@@ -79,20 +78,12 @@ test('retiring auto-merge removes only the fleet-managed caller', () => {
     retired.dependency_policy.auto_merge = false;
 
     const audited = synchronize({ root, target: retired, policyRef, mode: 'audit' });
-    assert.deepEqual(audited.changes, [
-      { path: '.github/workflows/dependabot-automerge.yml', action: 'remove' },
-      { path: '.github/workflows/dependabot-refresh.yml', action: 'remove' },
-    ]);
+    assert.deepEqual(audited.changes, [{ path: '.github/workflows/dependabot-automerge.yml', action: 'remove' }]);
     assert.equal(existsSync(join(root, '.github/workflows/dependabot-automerge.yml')), true);
-    assert.equal(existsSync(join(root, '.github/workflows/dependabot-refresh.yml')), true);
 
     const applied = synchronize({ root, target: retired, policyRef, mode: 'apply' });
-    assert.deepEqual(applied.changes, [
-      { path: '.github/workflows/dependabot-automerge.yml', action: 'remove' },
-      { path: '.github/workflows/dependabot-refresh.yml', action: 'remove' },
-    ]);
+    assert.deepEqual(applied.changes, [{ path: '.github/workflows/dependabot-automerge.yml', action: 'remove' }]);
     assert.equal(existsSync(join(root, '.github/workflows/dependabot-automerge.yml')), false);
-    assert.equal(existsSync(join(root, '.github/workflows/dependabot-refresh.yml')), false);
     assert.equal(synchronize({ root, target: retired, policyRef, mode: 'audit' }).clean, true);
   } finally {
     cleanup();
@@ -246,11 +237,11 @@ test('audit and apply reject a symbolic link in a managed path', () => {
 
     const audit = synchronize({ root, target, policyRef, mode: 'audit' });
     assert.equal(audit.changes.length, 0);
-    assert.equal(audit.conflicts.length, 7);
+    assert.equal(audit.conflicts.length, 6);
     assert.match(audit.conflicts[0].reason, /symbolic link: \.github/);
 
     const applied = synchronize({ root, target, policyRef, mode: 'apply' });
-    assert.equal(applied.conflicts.length, 7);
+    assert.equal(applied.conflicts.length, 6);
     assert.equal(existsSync(join(outside, 'plugin-standard.json')), false);
     assert.equal(existsSync(join(outside, 'workflows/ci.yml')), false);
   } finally {
@@ -441,7 +432,6 @@ test('managed paths are explicit and WordPress.org release callers require WordP
       '.github/workflows/ci.yml',
       '.github/dependabot.yml',
       '.github/workflows/dependabot-automerge.yml',
-      '.github/workflows/dependabot-refresh.yml',
     ]);
 
     githubOnly.managed_paths.push('release');
@@ -460,14 +450,10 @@ test('rendered callers pin policy and explicitly map centrally scoped WordPress.
     const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
     const release = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8');
     const dependabot = readFileSync(join(root, '.github/workflows/dependabot-automerge.yml'), 'utf8');
-    const dependabotRefresh = readFileSync(join(root, '.github/workflows/dependabot-refresh.yml'), 'utf8');
     assert.match(ci, /wordpress-plugin-ci\.yml@a{40}/);
     assert.match(release, /wordpress-plugin-release\.yml@a{40}/);
     assert.match(dependabot, /wordpress-plugin-dependabot-automerge\.yml@a{40}/);
-    assert.match(dependabotRefresh, /wordpress-plugin-dependabot-refresh\.yml@a{40}/);
     assert.match(dependabot, /workflow_run:/);
-    assert.match(dependabotRefresh, /repository_dispatch:/);
-    assert.match(dependabotRefresh, /actions: write/);
     assert.doesNotMatch(dependabot, /pull_request_target/);
     assert.doesNotMatch(release, /secrets:\s+inherit/);
     assert.match(release, /STUTTTER_WORDPRESS_ORG_USERNAME: \$\{\{ secrets\.WORDPRESS_ORG_USERNAME \}\}/);

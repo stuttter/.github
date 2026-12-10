@@ -23,8 +23,8 @@ test('quality gate checks pull requests against the immutable base commit', () =
 
   assert.notEqual(jobStart, -1);
   assert.notEqual(jobEnd, -1);
-  assert.equal((job.match(/if: \$\{\{ github\.event_name == 'pull_request' \|\| github\.event_name == 'workflow_dispatch' \}\}/gu) || []).length, 3);
-  assert.match(job, /BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| inputs\.dependabot-base-sha \}\}/u);
+  assert.equal((job.match(/if: \$\{\{ github\.event_name == 'pull_request' \}\}/gu) || []).length, 3);
+  assert.match(job, /BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/u);
   assert.match(job, /git fetch --no-tags --depth=1 origin "\$\{BASE_SHA\}"/u);
   assert.match(job, /check-static-analysis-baselines\.mjs "\$\{BASE_SHA\}"/u);
   assert.match(job, /TARGET_REPOSITORY: \$\{\{ github\.repository \}\}/u);

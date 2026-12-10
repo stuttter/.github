@@ -157,7 +157,6 @@ test('fleet cleanup tracks ambiguous pushes and only removes its exact remote co
 test('fleet publishing stages only the exact centrally managed review skill', () => {
   const publishBlock = fleetWorkflow.slice(fleetWorkflow.indexOf("git switch -c \"${branch}\""));
   assert.match(publishBlock, /\.github\/skills\/code-review\/SKILL\.md/u);
-  assert.match(publishBlock, /\.github\/workflows\/dependabot-refresh\.yml/u);
   assert.doesNotMatch(publishBlock, /\.github\/skills\/\*/u);
   assert.match(publishBlock, /Refusing unexpected synchronized path/u);
 });
