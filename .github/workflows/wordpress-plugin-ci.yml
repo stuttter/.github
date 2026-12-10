@@ -36,13 +36,15 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   metadata:
     name: Metadata
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       project-check-matrix: ${{ steps.project-policy.outputs.matrix }}
       plugin_check: ${{ steps.integration-policy.outputs.plugin_check }}

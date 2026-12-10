@@ -84,7 +84,10 @@ with a write token, and never leaves auto-merge armed across later commits. The
 trusted workflow independently reruns the classifier and verifies the exact
 Dependabot commit identity, signatures, required checks, effective
 signed-commit rules, repository settings, review state, and resolved
-conversations immediately before merging. GitHub suppresses ordinary push
+conversations immediately before merging. Fleet provisioning requires strict
+branch protection, so GitHub rejects the merge if the base changes after the
+final evidence check. The workflow also verifies that the resulting squash
+commit has the expected base as its only parent. GitHub suppresses ordinary push
 workflows for a merge made with `GITHUB_TOKEN`, so the same narrow token sends a
 `repository_dispatch` event containing the signed merge commit. The merge
 workflow dispatches only while that commit is still the release-branch tip and
@@ -98,11 +101,12 @@ the only caller with `actions: write`, and it can dispatch only the managed,
 read-only `ci.yml` workflow. It rebases stale same-repository Dependabot branches
 and binds each new Plugin CI run to its exact pull request number, base commit,
 and head commit. Rebase conflicts remain with Dependabot and do not turn the
-already verified merge into a failure. When a release-branch tip was merged from
-a Dependabot pull request by GitHub Actions, every later dependency merge
-requires its successful exact-commit post-merge CI record. Any head movement,
+already verified merge into a failure. Unexpected refresh API failures fail the
+workflow instead of being reported as conflicts. When a release-branch tip was
+merged from a Dependabot pull request by GitHub Actions, every later dependency
+merge requires its successful exact-commit post-merge CI record. Any head movement,
 missing evidence, delayed merge, or failed post-merge CI therefore stops the
-automation and is reported as a failure.
+automation and is recorded as a failure or explicit no-action.
 
 The initial classifier is deliberately narrower: it freezes dependency-graph
 membership, binds npm tarballs to their exact package name and version, and

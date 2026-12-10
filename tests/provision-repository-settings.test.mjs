@@ -166,7 +166,6 @@ test('required checks are deterministic and preserve declared local gates', () =
   const withoutMatrix = { ...target, manifest: { ...target.manifest } };
   delete withoutMatrix.manifest.php_matrix;
   assert.ok(requiredCheckContexts(withoutMatrix).includes('validate / PHP 7.4 syntax'));
-
 });
 
 test('clean inspection verifies ownership, signatures, settings, protection, and security', () => {

@@ -51,8 +51,8 @@ managed caller. Only that caller has `actions: write`, and its immutable reusabl
 workflow can dispatch only `ci.yml`. It rebases stale same-repository Dependabot
 branches, binds the pull request number and exact base and head commits into the
 read-only Plugin CI run, and leaves conflicts for Dependabot without failing the
-completed merge. A later dependency merge is blocked when the current tip came
-from this automation but lacks a
+completed merge. Unexpected refresh API failures fail closed. A later dependency
+merge is blocked when the current tip came from this automation but lacks a
 successful exact-commit post-merge CI record. A deny-only lookup of the current
 central inventory revokes or tightens stale pinned callers when a repository is
 disabled, unenrolled, or moved to a narrower dependency class. The synchronizer
@@ -65,7 +65,9 @@ the failed job after the environment recovers. The job dispatches and verifies
 Plugin CI again for the same signed merge commit. If the merge succeeded before
 the workflow recorded its output, rerunning the failed evaluation recognizes
 that exact GitHub Actions merge at the current signed tip and resumes post-merge
-verification without merging again.
+verification without merging again. If another commit has already moved the
+release branch, exact-tip recovery is no longer possible and a maintainer must
+verify and disposition the merged dependency update manually.
 
 ## Local audit and application
 

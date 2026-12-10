@@ -5,7 +5,7 @@ on:
 
 permissions:
   actions: write
-  contents: read
+  contents: write
   pull-requests: write
 
 concurrency:
@@ -93,6 +93,46 @@ jobs:
             fi
 
             test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" = "${MERGE_COMMIT}"
+            current_pull_file="${RUNNER_TEMP}/current-pull-${pull_request_number}.json"
+            rebaseable=''
+            for _ in {1..12}; do
+              gh api "repos/${TARGET_REPOSITORY}/pulls/${pull_request_number}" > "${current_pull_file}"
+              if ! jq --exit-status \
+                --arg base "${MERGE_COMMIT}" \
+                --arg branch "${release_branch}" \
+                --arg head "${expected_head}" \
+                --arg head_ref "${head_ref}" \
+                --arg repository "${TARGET_REPOSITORY}" \
+                '.state == "open" and
+                 .draft == false and
+                 .user.login == "dependabot[bot]" and
+                 .base.ref == $branch and
+                 .base.sha == $base and
+                 .base.repo.full_name == $repository and
+                 .head.ref == $head_ref and
+                 .head.repo.full_name == $repository and
+                 .head.sha == $head' \
+                "${current_pull_file}" > /dev/null; then
+                printf 'No refresh needed for pull request #%s because its state, base, or head changed before the rebase request.\n' "${pull_request_number}" >> "${GITHUB_STEP_SUMMARY}"
+                rebaseable='changed'
+                break
+              fi
+              rebaseable="$(jq --raw-output '.rebaseable // ""' "${current_pull_file}")"
+              [[ "${rebaseable}" == 'true' || "${rebaseable}" == 'false' ]] && break
+              sleep 5
+            done
+            if [[ "${rebaseable}" == 'changed' ]]; then
+              continue
+            fi
+            if [[ "${rebaseable}" == 'false' ]]; then
+              printf 'Dependabot pull request #%s cannot be rebased cleanly. Dependabot will resolve the conflict.\n' "${pull_request_number}" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+            if [[ "${rebaseable}" != 'true' ]]; then
+              echo "GitHub did not resolve rebaseability for pull request #${pull_request_number}." >&2
+              exit 1
+            fi
+
             response_file="${RUNNER_TEMP}/rebase-${pull_request_number}.json"
             # shellcheck disable=SC2016
             if gh api graphql \
@@ -108,13 +148,13 @@ jobs:
                 <<< "${current_pull}" > /dev/null; then
                 printf 'No refresh needed for pull request #%s because its state or head changed during the rebase request.\n' "${pull_request_number}" >> "${GITHUB_STEP_SUMMARY}"
               else
-                printf 'Dependabot pull request #%s could not be rebased cleanly. Dependabot will resolve the conflict.\n' "${pull_request_number}" >> "${GITHUB_STEP_SUMMARY}"
+                echo "GitHub rejected the rebase request for unchanged pull request #${pull_request_number}." >&2
+                exit 1
               fi
               continue
             fi
 
             new_head=''
-            current_pull_file="${RUNNER_TEMP}/current-pull-${pull_request_number}.json"
             for _ in {1..12}; do
               gh api "repos/${TARGET_REPOSITORY}/pulls/${pull_request_number}" > "${current_pull_file}"
               if jq --exit-status \

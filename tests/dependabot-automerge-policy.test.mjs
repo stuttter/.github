@@ -68,6 +68,8 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /concurrency:\n  group: wordpress-plugin-dependabot-automerge\n  queue: max/);
   assert.match(reusable, /\$report\[0\]\.changed_files \| type/);
   assert.match(reusable, /commits\/\$\{encoded_branch\}.*EXPECTED_BASE_SHA/s);
+  assert.match(reusable, /\(\.parents \| length\) == 1/);
+  assert.match(reusable, /\.parents\[0\]\.sha == \$base/);
   assert.doesNotMatch(caller, /concurrency:/);
   assert.match(reusable, /merged_by\.login == "github-actions\[bot\]"/);
   assert.match(reusable, /Recovery: pull request/);
@@ -92,6 +94,7 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(refreshCaller, /repository_dispatch:/);
   assert.match(refreshCaller, /dependabot-refresh/);
   assert.match(refreshCaller, /actions: write/);
+  assert.match(refreshCaller, /contents: write/);
   assert.doesNotMatch(caller, /actions: write/);
   assert.match(refreshReusable, /updatePullRequestBranch/);
   assert.match(refreshReusable, /updateMethod:REBASE/);
@@ -99,6 +102,9 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(refreshReusable, /dependabot-base-sha/);
   assert.match(refreshReusable, /dependabot-head-sha/);
   assert.match(refreshReusable, /group: wordpress-plugin-dependabot-automerge/);
+  assert.match(refreshReusable, /\.rebaseable \/\/ ""/);
+  assert.match(refreshReusable, /GitHub rejected the rebase request for unchanged pull request/);
+  assert.doesNotMatch(refreshReusable, /could not be rebased cleanly/);
   assert.doesNotMatch(refreshReusable, /@dependabot/);
   assert.doesNotMatch(ciCaller, /checkout-ref/);
   assert.doesNotMatch(ciReusable, /checkout-ref/);

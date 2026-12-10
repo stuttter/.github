@@ -562,7 +562,14 @@ jobs:
 
           merge_commit="$(jq --raw-output 'select(.merged == true) | .merge_commit_sha' "${pull_request_file}")"
           [[ "${merge_commit}" =~ ^[0-9a-f]{40}$ ]]
-          test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${merge_commit}" --jq '.commit.verification.verified')" = 'true'
+          merge_commit_file="${RUNNER_TEMP}/merge-commit.json"
+          gh api "repos/${TARGET_REPOSITORY}/commits/${merge_commit}" > "${merge_commit_file}"
+          jq --exit-status \
+            --arg base "${EXPECTED_BASE_SHA}" \
+            '.commit.verification.verified == true and
+             (.parents | length) == 1 and
+             .parents[0].sha == $base' \
+            "${merge_commit_file}" > /dev/null
           echo "merge_commit=${merge_commit}" >> "${GITHUB_OUTPUT}"
           printf '### Dependabot auto-merge\n\nMerged pull request #%s after exact-head classification and complete evidence checks. Post-merge CI verification follows in a separate job.\n' "${PULL_REQUEST}" >> "${GITHUB_STEP_SUMMARY}"
 
