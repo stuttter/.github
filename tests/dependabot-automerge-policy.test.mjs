@@ -42,7 +42,7 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /workflow_call:/);
   assert.match(reusable, /classify-dependabot-update\.mjs/);
   assert.match(reusable, /--match-head-commit "\$\{EXPECTED_HEAD_SHA\}"/);
-  assert.match(reusable, /--auto/);
+  assert.doesNotMatch(reusable, /\n\s+--auto\s/);
   assert.match(reusable, /--disable-auto/);
   assert.match(reusable, /checks: read/);
   assert.match(reusable, /mergeable_state == "clean"/);
@@ -58,6 +58,9 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /raw\.githubusercontent\.com\/stuttter\/\.github\/main\/portfolio\/plugins\.json/);
   assert.match(reusable, /--max-filesize 1048576/);
   assert.match(reusable, /needs\.enrollment\.outputs\.active == 'true'/);
+  assert.match(reusable, /CURRENT_ALLOW_MINOR/);
+  assert.match(reusable, /CURRENT_RELEASE_BRANCH/);
+  assert.match(reusable, /current-portfolio-before-merge\.json/);
   assert.match(reusable, /\.commit\.verification\.verified/);
   assert.match(reusable, /reviewThreads\(first:100\)/);
   assert.match(caller, /group: dependabot-automerge-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| github\.run_id \}\}/);

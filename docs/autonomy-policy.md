@@ -86,11 +86,11 @@ Dependabot commit identity, signatures, required checks, effective
 signed-commit rules, repository settings, review state, and resolved
 conversations immediately before merging. GitHub suppresses ordinary push
 workflows for a merge made with `GITHUB_TOKEN`, so the same narrow token sends a
-`repository_dispatch` event containing the signed merge commit. The read-only
-CI caller starts only while that commit is still the release-branch tip, and
-the merge workflow accepts only a successful run whose head is that exact
-commit. A current central-inventory check can revoke an older pinned caller but
-can never expand its pinned allow policy. Any head movement, missing evidence,
+`repository_dispatch` event containing the signed merge commit. The merge
+workflow dispatches only while that commit is still the release-branch tip and
+accepts only a successful CI run whose head is that exact commit. A current
+central-inventory check can revoke or tighten an older pinned caller but can
+never expand its pinned allow policy. Any head movement, missing evidence,
 delayed merge, or failed post-merge CI stops the automation and is reported as
 a failure.
 

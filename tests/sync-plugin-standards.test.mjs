@@ -70,6 +70,46 @@ test('apply creates deterministic files and becomes clean', () => {
   }
 });
 
+test('retiring auto-merge removes only the fleet-managed caller', () => {
+  const { root, cleanup } = fixture();
+  try {
+    synchronize({ root, target, policyRef, mode: 'apply' });
+    const retired = structuredClone(target);
+    retired.dependency_policy.auto_merge = false;
+
+    const audited = synchronize({ root, target: retired, policyRef, mode: 'audit' });
+    assert.deepEqual(audited.changes, [{ path: '.github/workflows/dependabot-automerge.yml', action: 'remove' }]);
+    assert.equal(existsSync(join(root, '.github/workflows/dependabot-automerge.yml')), true);
+
+    const applied = synchronize({ root, target: retired, policyRef, mode: 'apply' });
+    assert.deepEqual(applied.changes, [{ path: '.github/workflows/dependabot-automerge.yml', action: 'remove' }]);
+    assert.equal(existsSync(join(root, '.github/workflows/dependabot-automerge.yml')), false);
+    assert.equal(synchronize({ root, target: retired, policyRef, mode: 'audit' }).clean, true);
+  } finally {
+    cleanup();
+  }
+});
+
+test('retiring auto-merge preserves an unmarked repository workflow', () => {
+  const { root, cleanup } = fixture();
+  try {
+    mkdirSync(join(root, '.github/workflows'), { recursive: true });
+    const workflow = join(root, '.github/workflows/dependabot-automerge.yml');
+    writeFileSync(workflow, '# Repository-owned workflow.\n');
+    const retired = structuredClone(target);
+    retired.dependency_policy.auto_merge = false;
+
+    const result = synchronize({ root, target: retired, policyRef, mode: 'apply' });
+    assert.deepEqual(result.conflicts, [{
+      path: '.github/workflows/dependabot-automerge.yml',
+      reason: 'retired workflow has no fleet-managed marker',
+    }]);
+    assert.equal(readFileSync(workflow, 'utf8'), '# Repository-owned workflow.\n');
+  } finally {
+    cleanup();
+  }
+});
+
 test('Dependabot follows every package manifest present in a repository', () => {
   for (const [manifests, expected, unexpected = []] of [
     [[], ['github-actions'], ['composer', 'npm']],

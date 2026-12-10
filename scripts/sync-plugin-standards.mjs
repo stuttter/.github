@@ -242,6 +242,7 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
   if (typeof policyRef !== 'string' || !/^[0-9a-f]{40}$/.test(policyRef)) throw new Error('policyRef must be the full commit SHA of the fleet policy checkout.');
   const changes = [];
   const conflicts = [];
+  const removals = [];
   const writes = [];
 
   for (const [relativePath, desired] of desiredFiles(root, target, policyRef)) {
@@ -287,9 +288,32 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
     writes.push({ relativePath, desired });
   }
 
+  if (target.dependency_policy?.auto_merge !== true) {
+    const relativePath = '.github/workflows/dependabot-automerge.yml';
+    const safety = safeManagedPath(root, relativePath);
+    if (safety.reason) {
+      conflicts.push({ path: relativePath, reason: safety.reason });
+    } else if (existsSync(safety.path)) {
+      const current = readFileSync(safety.path, 'utf8');
+      if (!current.startsWith(`${managedMarker}\n`)) {
+        conflicts.push({ path: relativePath, reason: 'retired workflow has no fleet-managed marker' });
+      } else {
+        changes.push({ path: relativePath, action: 'remove' });
+        removals.push(relativePath);
+      }
+    }
+  }
+
   if (mode === 'apply' && conflicts.length === 0) {
     for (const { relativePath, desired } of writes) {
       writeManagedFile(root, relativePath, desired);
+    }
+    for (const relativePath of removals) {
+      const safety = safeManagedPath(root, relativePath);
+      if (safety.reason) throw new Error(`${relativePath}: ${safety.reason}.`);
+      const current = readFileSync(safety.path, 'utf8');
+      if (!current.startsWith(`${managedMarker}\n`)) throw new Error(`${relativePath}: retired workflow has no fleet-managed marker.`);
+      rmSync(safety.path);
     }
   }
 

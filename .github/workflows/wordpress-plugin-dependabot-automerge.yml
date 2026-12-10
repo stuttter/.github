@@ -18,6 +18,9 @@ jobs:
     permissions: {}
     outputs:
       active: ${{ steps.policy.outputs.active }}
+      allow_minor: ${{ steps.policy.outputs.allow_minor }}
+      release_branch: ${{ steps.policy.outputs.release_branch }}
+      sync_pnpm_lock: ${{ steps.policy.outputs.sync_pnpm_lock }}
     steps:
       - name: Apply current deny-only enrollment state
         id: policy
@@ -45,9 +48,19 @@ jobs:
              .enabled == true and
              (.managed_paths | index("ci") != null) and
              (.managed_paths | index("dependabot") != null) and
-             .dependency_policy.auto_merge == true' \
+             .dependency_policy.auto_merge == true and
+             (((.manifest.release_branch // "main") | type) == "string") and
+             ((.manifest.release_branch // "main") | test("^[A-Za-z0-9._/-]+$")) and
+             ((.dependency_policy.allow_minor | type) == "boolean") and
+             ((.dependency_policy.sync_pnpm_lock | type) == "boolean")' \
             "${inventory}" > /dev/null; then
-            echo 'active=true' >> "${GITHUB_OUTPUT}"
+            {
+              echo 'active=true'
+              jq --raw-output --arg repository "${TARGET_REPOSITORY}" \
+                '.repositories[] | select(.repository == $repository) |
+                 "allow_minor=\(.dependency_policy.allow_minor)\nrelease_branch=\(.manifest.release_branch // \"main\")\nsync_pnpm_lock=\(.dependency_policy.sync_pnpm_lock)"' \
+                "${inventory}"
+            } >> "${GITHUB_OUTPUT}"
           else
             echo 'active=false' >> "${GITHUB_OUTPUT}"
             printf '### Dependabot auto-merge\n\nNo action: current central policy has revoked this repository enrollment.\n' >> "${GITHUB_STEP_SUMMARY}"
@@ -110,12 +123,25 @@ jobs:
 
       - name: Resolve reviewed repository dependency policy
         env:
+          CURRENT_ALLOW_MINOR: ${{ needs.enrollment.outputs.allow_minor }}
+          CURRENT_RELEASE_BRANCH: ${{ needs.enrollment.outputs.release_branch }}
+          CURRENT_SYNC_PNPM_LOCK: ${{ needs.enrollment.outputs.sync_pnpm_lock }}
           TARGET_REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
+          [[ "${CURRENT_ALLOW_MINOR}" =~ ^(true|false)$ ]]
+          [[ "${CURRENT_RELEASE_BRANCH}" =~ ^[A-Za-z0-9._/-]+$ ]]
+          [[ "${CURRENT_SYNC_PNPM_LOCK}" =~ ^(true|false)$ ]]
           node .portfolio-standard/scripts/dependabot-policy.mjs \
-            --repository "${TARGET_REPOSITORY}" > "${RUNNER_TEMP}/dependabot-policy.json"
+            --repository "${TARGET_REPOSITORY}" > "${RUNNER_TEMP}/pinned-dependabot-policy.json"
+          jq \
+            --argjson allow_minor "${CURRENT_ALLOW_MINOR}" \
+            --argjson sync_pnpm_lock "${CURRENT_SYNC_PNPM_LOCK}" \
+            '.policy.allow_minor = (.policy.allow_minor and $allow_minor) |
+             .policy.sync_pnpm_lock = (.policy.sync_pnpm_lock and $sync_pnpm_lock)' \
+            "${RUNNER_TEMP}/pinned-dependabot-policy.json" > "${RUNNER_TEMP}/dependabot-policy.json"
+          test "$(jq --raw-output '.release_branch' "${RUNNER_TEMP}/dependabot-policy.json")" = "${CURRENT_RELEASE_BRANCH}"
 
       - name: Inspect current pull request identity
         id: pull-request
@@ -340,9 +366,37 @@ jobs:
           done
           test "${merge_ready}" = 'true'
 
+          current_inventory="${RUNNER_TEMP}/current-portfolio-before-merge.json"
+          curl --fail --silent --show-error --location \
+            --header 'Cache-Control: no-cache' \
+            --proto '=https' \
+            --proto-redir '=https' \
+            --tlsv1.2 \
+            --max-time 30 \
+            --max-filesize 1048576 \
+            "https://raw.githubusercontent.com/stuttter/.github/main/portfolio/plugins.json?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --output "${current_inventory}"
+          jq --exit-status \
+            --arg repository "${TARGET_REPOSITORY}" \
+            --arg release_branch "${release_branch}" \
+            --slurpfile report "${RUNNER_TEMP}/dependabot-classification.json" \
+            '[.repositories[] | select(.repository == $repository)] as $targets |
+             ($targets | length) == 1 and
+             $targets[0].enabled == true and
+             ($targets[0].managed_paths | index("ci") != null) and
+             ($targets[0].managed_paths | index("dependabot") != null) and
+             $targets[0].dependency_policy.auto_merge == true and
+             (($targets[0].manifest.release_branch // "main") == $release_branch) and
+             (($targets[0].dependency_policy.allow_minor | type) == "boolean") and
+             (($targets[0].dependency_policy.sync_pnpm_lock | type) == "boolean") and
+             ($targets[0].dependency_policy.allow_minor == true or
+               all($report[0].updates[]; .level != "minor")) and
+             ($targets[0].dependency_policy.sync_pnpm_lock == true or
+               ($report[0].changed_files | index("pnpm-lock.yaml") == null))' \
+            "${current_inventory}" > /dev/null
+
           gh pr merge "${PULL_REQUEST}" \
             --repo "${TARGET_REPOSITORY}" \
-            --auto \
             --squash \
             --match-head-commit "${EXPECTED_HEAD_SHA}"
 
@@ -354,21 +408,19 @@ jobs:
               break
             fi
             if [[ "$(jq --raw-output '.head.sha' "${pull_request_file}")" != "${EXPECTED_HEAD_SHA}" ]]; then
-              gh pr merge "${PULL_REQUEST}" --repo "${TARGET_REPOSITORY}" --disable-auto || true
-              echo 'The pull request head moved before GitHub completed auto-merge.' >&2
+              echo 'The pull request head moved before GitHub completed the merge.' >&2
               exit 1
             fi
             sleep 5
           done
           if [[ "${merged}" != 'true' ]]; then
-            gh pr merge "${PULL_REQUEST}" --repo "${TARGET_REPOSITORY}" --disable-auto || true
             gh api "repos/${TARGET_REPOSITORY}/pulls/${PULL_REQUEST}" > "${pull_request_file}"
             if jq --exit-status '.merged == true' "${pull_request_file}" > /dev/null; then
               merged='true'
             fi
           fi
           if [[ "${merged}" != 'true' ]]; then
-            echo 'GitHub did not complete auto-merge promptly, so the workflow disabled it.' >&2
+            echo 'GitHub did not complete the guarded merge promptly.' >&2
             exit 1
           fi
 
