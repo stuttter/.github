@@ -45,6 +45,8 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.doesNotMatch(reusable, /\n\s+--auto\s/);
   assert.doesNotMatch(reusable, /--disable-auto/);
   assert.match(reusable, /checks: read/);
+  assert.doesNotMatch(reusable, /statuses: read/);
+  assert.doesNotMatch(caller, /statuses: read/);
   assert.match(reusable, /mergeable_state == "clean"/);
   assert.match(reusable, /rules\/branches\/\$\{encoded_branch\}/);
   assert.match(reusable, /\.app\.id == 15368/);

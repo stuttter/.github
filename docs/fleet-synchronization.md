@@ -46,7 +46,10 @@ verifies that the run head is that exact release-branch tip. GitHub's native
 FIFO concurrency queue serializes evaluations and post-merge verification per
 repository without occupying a runner or canceling an older pending run. After
 verification, later pull request branch updates remain Dependabot's
-responsibility and trigger the normal protected `pull_request` CI path. The
+responsibility. Dependabot checks version-update pull requests on its configured
+schedule and refreshes conflicts after base-branch changes, so a non-conflicting
+stale pull request may wait for the next scheduled check. Any update triggers
+the normal protected `pull_request` CI path. The
 privileged workflow never writes those branches or dispatches substitute pull
 request CI. A later dependency merge is blocked when the current tip came from
 this automation but lacks a
