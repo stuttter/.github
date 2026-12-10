@@ -93,6 +93,16 @@
               "enum": ["ci", "release", "dependabot"]
             }
           },
+          "dependency_policy": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["auto_merge", "allow_minor", "sync_pnpm_lock"],
+            "properties": {
+              "auto_merge": { "type": "boolean" },
+              "allow_minor": { "type": "boolean" },
+              "sync_pnpm_lock": { "type": "boolean" }
+            }
+          },
           "checks": {
             "type": "object",
             "additionalProperties": false,

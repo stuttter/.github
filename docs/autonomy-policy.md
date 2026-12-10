@@ -67,9 +67,9 @@ A development-only dependency update may qualify when an independent classifier
 proves that it does not add a direct dependency, move a package into production,
 introduce an install or lifecycle script, change an action or workflow, touch a
 protected path, weaken an engine or compatibility constraint, or add a license
-or vulnerability regression. Patch updates may be centrally preauthorized;
-minor updates require an explicit repository opt-in, and major updates require
-a human decision.
+or vulnerability regression. Patch and minor updates may be centrally
+preauthorized only for a repository with an explicit reviewed
+`dependency_policy` inventory entry. Major updates require a human decision.
 
 The repository must install from a clean lockfile, run its complete required
 matrix, and rebuild every public artifact. Shipped artifacts must be
@@ -77,6 +77,43 @@ byte-for-byte identical unless an approved change explicitly owns their output.
 Lockfile changes are reviewed as executable supply-chain input, not treated as
 harmless noise. GitHub Actions updates remain sensitive because they replace
 privileged executable code even when a bot authored them.
+
+Guarded auto-merge runs only after the read-only CI workflow completes. It
+never uses `pull_request_target`, never executes code from the dependency branch
+with a write token, and never leaves auto-merge armed across later commits. The
+trusted workflow independently reruns the classifier and verifies the exact
+Dependabot commit identity, signatures, required checks, effective
+signed-commit rules, repository settings, review state, and resolved
+conversations immediately before merging. Fleet provisioning requires strict
+branch protection, and the repository-settings audit must stay clean before a
+managed caller is installed. GitHub therefore rejects the merge if the base
+changes after the final evidence check. If that protection drifts, remove the
+caller until provisioning restores it. The workflow also verifies that the
+resulting squash commit has the expected base as its only parent. GitHub
+suppresses ordinary push workflows for a merge made with `GITHUB_TOKEN`, so the
+same narrow token sends a `repository_dispatch` event containing the signed
+merge commit. The merge
+workflow dispatches only while that commit is still the release-branch tip and
+accepts only a successful CI run whose head is that exact commit. Only the
+fleet-managed Plugin CI workflow is redispatched. Do not enroll a repository
+that relies on another release-branch `push` workflow until that
+workflow has an explicit, reviewed post-merge trigger. A current
+central-inventory check can revoke or tighten an older pinned caller but can
+never expand its pinned allow policy. GitHub's native FIFO concurrency queue
+serializes every evaluation and post-merge verification per repository without
+occupying a runner or canceling an older pending run. After verification, GitHub
+leaves later pull request branch updates to Dependabot. Dependabot checks open
+version-update pull requests again on its configured schedule and refreshes a
+branch when a recent base update creates a conflict. A non-conflicting stale
+pull request can therefore wait for the next scheduled Dependabot check rather
+than draining immediately. Any branch update triggers the normal protected
+`pull_request` CI path before another guarded evaluation. The
+privileged workflow never writes a pull request branch, dispatches substitute
+pull request CI, or needs `actions: write`. When a release-branch tip was
+merged from a Dependabot pull request by GitHub Actions, every later dependency
+merge requires its successful exact-commit post-merge CI record. Any head
+movement, missing evidence, delayed merge, or failed post-merge CI therefore
+stops the automation and is recorded as a failure or explicit no-action.
 
 The initial classifier is deliberately narrower: it freezes dependency-graph
 membership, binds npm tarballs to their exact package name and version, and

@@ -17,6 +17,7 @@ The synchronizer manages only these paths:
 - `.github/plugin-standard.json` when it does not exist;
 - `.github/skills/code-review/SKILL.md` for enabled repositories;
 - `.github/workflows/ci.yml`;
+- `.github/workflows/dependabot-automerge.yml`;
 - `.github/workflows/release.yml`;
 - `.github/dependabot.yml`.
 
@@ -29,8 +30,47 @@ skills, are not changed. An existing plugin manifest is never overwritten. It
 is validated and compared with the inventory; differences require a deliberate
 compatibility decision in a normal pull request.
 
-The tool does not delete files, execute plugin code, alter dependencies, merge,
-tag, release, or change repository settings.
+The tool does not execute plugin code, alter dependencies, merge, tag, release,
+or change repository settings. It removes only a retired auto-merge caller that
+still carries the exact fleet-managed marker.
+
+An inventory target may separately opt in to the guarded dependency policy.
+That adds a thin `workflow_run` caller which starts only after the managed,
+read-only `Plugin CI` workflow succeeds. The immutable reusable workflow reads
+the exact base and head without executing repository code, applies the central
+dependency classifier, verifies every required check, signed commit, review
+thread, repository merge setting, and effective signed-commit rule before
+merging the unchanged signed head. It then sends the existing read-only CI
+caller a signed merge commit through a bounded `repository_dispatch` and
+verifies that the run head is that exact release-branch tip. GitHub's native
+FIFO concurrency queue serializes evaluations and post-merge verification per
+repository without occupying a runner or canceling an older pending run. Only
+the fleet-managed Plugin CI workflow is redispatched after a token-authored
+merge. A repository that relies on another release-branch `push` workflow must
+remain unenrolled until that workflow has an explicit reviewed post-merge
+trigger. After verification, later pull request branch updates remain
+Dependabot's responsibility. Dependabot checks version-update pull requests on
+its configured schedule and refreshes conflicts after base-branch changes, so a
+non-conflicting stale pull request may wait for the next scheduled check. Any update triggers
+the normal protected `pull_request` CI path. The
+privileged workflow never writes those branches or dispatches substitute pull
+request CI. A later dependency merge is blocked when the current tip came from
+this automation but lacks a
+successful exact-commit post-merge CI record. A deny-only lookup of the current
+central inventory revokes or tightens stale pinned callers when a repository is
+disabled, unenrolled, or moved to a narrower dependency class. The synchronizer
+removes a retired managed caller. A denied dependency diff is an expected
+no-op, not an automation failure, and the normal human review path remains
+available.
+
+If post-merge Plugin CI times out or fails for an environmental reason, rerun
+the failed job after the environment recovers. The job dispatches and verifies
+Plugin CI again for the same signed merge commit. If the merge succeeded before
+the workflow recorded its output, rerunning the failed evaluation recognizes
+that exact GitHub Actions merge at the current signed tip and resumes post-merge
+verification without merging again. If another commit has already moved the
+release branch, exact-tip recovery is no longer possible and a maintainer must
+verify and disposition the merged dependency update manually.
 
 ## Local audit and application
 

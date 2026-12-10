@@ -162,6 +162,7 @@ test('required checks are deterministic and preserve declared local gates', () =
     'validate / WordPress stable / PHP 8.4 / multisite',
     'validate / WordPress trunk / PHP 8.4 / multisite',
   ]);
+  assert.equal(desiredBranchProtection(target).required_status_checks.strict, true);
   assert.ok(desiredBranchProtection(target).required_status_checks.checks.every((check) => check.app_id === 15368));
   const withoutMatrix = { ...target, manifest: { ...target.manifest } };
   delete withoutMatrix.manifest.php_matrix;

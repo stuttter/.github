@@ -19,7 +19,7 @@ function runtimeFixture() {
         'node_modules/@simple-git/argv-parser': { version: '2.0.1' },
         'node_modules/@wordpress/env': { version: '11.16.0' },
         'node_modules/body-parser': { version: '1.20.9' },
-        'node_modules/cross-spawn': { version: '7.1.0' },
+        'node_modules/cross-spawn': { version: '7.1.2' },
         'node_modules/got': { version: '11.8.6' },
         'node_modules/cacheable-request': { version: '7.0.4' },
         'node_modules/express': { version: '4.22.3' },

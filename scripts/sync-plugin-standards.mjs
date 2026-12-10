@@ -77,7 +77,7 @@ export function loadInventory(path) {
       errors.push(`${context} must be an object.`);
       continue;
     }
-    for (const key of Object.keys(item)) if (!['repository', 'enabled', 'managed_paths', 'manifest', 'checks', 'integration', 'protection', 'owner_policy', 'release_credentials', 'compatibility_exception'].includes(key)) errors.push(`${context} has unsupported key ${key}.`);
+    for (const key of Object.keys(item)) if (!['repository', 'enabled', 'managed_paths', 'manifest', 'checks', 'integration', 'protection', 'dependency_policy', 'owner_policy', 'release_credentials', 'compatibility_exception'].includes(key)) errors.push(`${context} has unsupported key ${key}.`);
     if (typeof item.repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(item.repository)) errors.push(`${context} repository is invalid.`);
     const repositoryIdentity = typeof item.repository === 'string' ? item.repository.toLowerCase() : item.repository;
     if (seen.has(repositoryIdentity)) errors.push(`${context} duplicates ${item.repository}.`);
@@ -103,6 +103,25 @@ export function loadInventory(path) {
       errors.push(`${context} managed_paths is invalid.`);
     }
     if (item.managed_paths?.includes('release') && item.manifest?.wordpress_org !== true) errors.push(`${context} cannot manage a WordPress.org release caller when wordpress_org is false.`);
+    if ('dependency_policy' in item) {
+      const policy = item.dependency_policy;
+      const allowed = new Set(['auto_merge', 'allow_minor', 'sync_pnpm_lock']);
+      if (!policy || typeof policy !== 'object' || Array.isArray(policy)) {
+        errors.push(`${context}.dependency_policy must be an object.`);
+      } else {
+        for (const key of Object.keys(policy)) if (!allowed.has(key)) errors.push(`${context}.dependency_policy has unsupported key ${key}.`);
+        for (const key of allowed) if (typeof policy[key] !== 'boolean') errors.push(`${context}.dependency_policy.${key} must be boolean.`);
+        if (policy.auto_merge === true && item.enabled === true && (!item.managed_paths?.includes('ci') || !item.managed_paths?.includes('dependabot'))) {
+          errors.push(`${context}.dependency_policy.auto_merge requires fleet-managed CI and Dependabot configuration when the target is enabled.`);
+        }
+        if (policy.sync_pnpm_lock === true) {
+          const nodeFiles = new Set(item.checks?.node?.files?.map(({ path }) => path) || []);
+          if (typeof item.checks?.node?.pnpm !== 'string' || !nodeFiles.has('package-lock.json') || !nodeFiles.has('pnpm-lock.yaml')) {
+            errors.push(`${context}.dependency_policy.sync_pnpm_lock requires the pinned pnpm toolchain and both centrally hashed lockfiles.`);
+          }
+        }
+      }
+    }
     errors.push(...validateIntegrationPolicy(item.integration, `${context}.integration`));
     errors.push(...validateManifest(item.manifest, `${context}.manifest`));
     errors.push(...validateCompatibilityBaseline(item, context));
@@ -204,6 +223,10 @@ export function desiredFiles(root, target, policyRef) {
   ]);
   if (target.enabled) files.set(managedSkillPath, readFileSync(resolve(scriptRoot, managedSkillPath), 'utf8'));
   const managed = new Set(target.managed_paths);
+  const managesDependabotAutoMerge = target.enabled === true &&
+    managed.has('ci') &&
+    managed.has('dependabot') &&
+    target.dependency_policy?.auto_merge === true;
   if (managed.has('ci')) files.set('.github/workflows/ci.yml', render(template('ci.yml'), values));
   if (managed.has('release')) files.set('.github/workflows/release.yml', render(template('release.yml'), values));
   if (managed.has('dependabot')) {
@@ -211,6 +234,9 @@ export function desiredFiles(root, target, policyRef) {
     const hasNpm = existsSync(resolve(root, 'package.json'));
     const suffix = hasComposer && hasNpm ? '-composer-npm' : hasComposer ? '-composer' : hasNpm ? '-npm' : '';
     files.set('.github/dependabot.yml', template(`dependabot${suffix}.yml`));
+    if (managesDependabotAutoMerge) {
+      files.set('.github/workflows/dependabot-automerge.yml', render(template('dependabot-automerge.yml'), values));
+    }
   }
   return files;
 }
@@ -220,6 +246,7 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
   if (typeof policyRef !== 'string' || !/^[0-9a-f]{40}$/.test(policyRef)) throw new Error('policyRef must be the full commit SHA of the fleet policy checkout.');
   const changes = [];
   const conflicts = [];
+  const removals = [];
   const writes = [];
 
   for (const [relativePath, desired] of desiredFiles(root, target, policyRef)) {
@@ -265,9 +292,34 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
     writes.push({ relativePath, desired });
   }
 
+  const managesDependabotAutoMerge = target.enabled === true &&
+    target.managed_paths.includes('ci') &&
+    target.managed_paths.includes('dependabot') &&
+    target.dependency_policy?.auto_merge === true;
+  if (!managesDependabotAutoMerge) {
+    const relativePath = '.github/workflows/dependabot-automerge.yml';
+    const safety = safeManagedPath(root, relativePath);
+    if (safety.reason) {
+      conflicts.push({ path: relativePath, reason: safety.reason });
+    } else if (existsSync(safety.path)) {
+      const current = readFileSync(safety.path, 'utf8');
+      if (current.startsWith(`${managedMarker}\n`)) {
+        changes.push({ path: relativePath, action: 'remove' });
+        removals.push(relativePath);
+      }
+    }
+  }
+
   if (mode === 'apply' && conflicts.length === 0) {
     for (const { relativePath, desired } of writes) {
       writeManagedFile(root, relativePath, desired);
+    }
+    for (const relativePath of removals) {
+      const safety = safeManagedPath(root, relativePath);
+      if (safety.reason) throw new Error(`${relativePath}: ${safety.reason}.`);
+      const current = readFileSync(safety.path, 'utf8');
+      if (!current.startsWith(`${managedMarker}\n`)) throw new Error(`${relativePath}: retired workflow has no fleet-managed marker.`);
+      rmSync(safety.path);
     }
   }
 

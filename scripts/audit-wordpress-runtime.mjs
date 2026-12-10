@@ -11,7 +11,7 @@ const expectedVersions = {
   '@simple-git/argv-parser': '2.0.1',
   '@wordpress/env': '11.16.0',
   'body-parser': '1.20.9',
-  'cross-spawn': '7.1.0',
+  'cross-spawn': '7.1.2',
   got: '11.8.6',
   'cacheable-request': '7.0.4',
   express: '4.22.3',

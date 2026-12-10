@@ -61,10 +61,16 @@ test('integration and Plugin Check are credential-free artifact gates', () => {
   assert.match(workflow, /needs: \[metadata, syntax, quality, project-checks, plugin-check, wordpress-integration\]/u);
 });
 
+test('repository dispatch keeps the complete non-PR CI matrix active', () => {
+  assert.doesNotMatch(workflow, /^    if:.*github\.event_name/gmu);
+  assert.equal((workflow.match(/^        if: \$\{\{ github\.event_name == 'pull_request' \}\}/gmu) || []).length, 3);
+  assert.match(workflow, /needs: \[metadata, syntax, quality, project-checks, plugin-check, wordpress-integration\]/u);
+});
+
 test('wp-env is exact, locked, and carries the audited transitive overrides', () => {
   assert.equal(runtime.dependencies['@wordpress/env'], '11.16.0');
   assert.equal(runtime.overrides['body-parser'], '1.20.9');
-  assert.equal(runtime.overrides['cross-spawn'], '7.1.0');
+  assert.equal(runtime.overrides['cross-spawn'], '7.1.2');
   assert.equal(runtime.overrides.express, '4.22.3');
   assert.equal(runtime.overrides['fast-xml-parser'], '5.12.1');
   assert.equal(runtime.overrides['fast-uri'], '3.1.9');
@@ -80,7 +86,7 @@ test('wp-env is exact, locked, and carries the audited transitive overrides', ()
   assert.equal(lock.packages['node_modules/@simple-git/argv-parser'].version, '2.0.1');
   assert.equal(lock.packages['node_modules/@wordpress/env'].version, '11.16.0');
   assert.equal(lock.packages['node_modules/body-parser'].version, '1.20.9');
-  assert.equal(lock.packages['node_modules/cross-spawn'].version, '7.1.0');
+  assert.equal(lock.packages['node_modules/cross-spawn'].version, '7.1.2');
   assert.equal(lock.packages['node_modules/express'].version, '4.22.3');
   assert.equal(lock.packages['node_modules/fast-xml-parser'].version, '5.12.1');
   assert.equal(lock.packages['node_modules/fast-uri'].version, '3.1.9');

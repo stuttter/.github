@@ -272,12 +272,12 @@ draft design notes.
 
 ## Merge policy
 
-Auto-merge means an eligible pull request is queued until all protections pass.
-It is not permission to bypass review or to substitute author identity for the
-evidence required by the home-run rubric.
+Auto-merge means an eligible exact head merges only after every protection
+passes. It is not permission to bypass review or to substitute author identity
+for the evidence required by the home-run rubric.
 
-- Dependabot patch updates may auto-merge when dependency policy and the full
-  validation matrix pass.
+- Dependabot patch and minor updates may auto-merge when the reviewed repository
+  dependency policy, exact-head classifier, and full validation matrix pass.
 - Preauthorized mechanical changes may auto-merge only when every item in the
   home-run rubric is mechanically proven.
 - Elevated and critical runtime, data-sensitive, security, compatibility, and
