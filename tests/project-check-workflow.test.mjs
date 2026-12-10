@@ -17,9 +17,26 @@ function workflowStep(workflow, name) {
 }
 
 test('CI project matrix comes only from immutable central policy', () => {
-  assert.match(ci, /project-check-policy\.mjs --repository "\$\{TARGET_REPOSITORY\}" --project-root \. >> "\$\{GITHUB_OUTPUT\}"/u);
+  assert.match(ci, /project-check-policy\.mjs --repository "\$\{TARGET_REPOSITORY\}" --project-root \. --dependency-files-json "\$\{DEPENDENCY_FILES\}" >> "\$\{GITHUB_OUTPUT\}"/u);
   assert.match(ci, /matrix: \$\{\{ fromJSON\(needs\.metadata\.outputs\.project-check-matrix\) \}\}/u);
   assert.doesNotMatch(ci, /plugin-standard[^\n]*(?:node|smoke|script)/u);
+});
+
+test('CI relaxes dependency hashes only after exact guarded Dependabot classification', () => {
+  const classifier = workflowStep(ci, 'Classify guarded Dependabot dependency change');
+  assert.match(classifier, /EVENT_ACTOR: \$\{\{ github\.actor \}\}/u);
+  assert.match(classifier, /PULL_REQUEST_AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}/u);
+  assert.match(classifier, /test "\$\{BASE_REPOSITORY_ID\}" = "\$\{TARGET_REPOSITORY_ID\}"/u);
+  assert.match(classifier, /test "\$\{HEAD_REPOSITORY_ID\}" = "\$\{TARGET_REPOSITORY_ID\}"/u);
+  assert.match(classifier, /test "\$\(git rev-parse HEAD\)" = "\$\{HEAD_SHA\}"/u);
+  assert.match(classifier, /git archive "\$\{BASE_SHA\}" \| tar -x -C "\$\{base_dir\}"/u);
+  assert.match(classifier, /git archive "\$\{HEAD_SHA\}" \| tar -x -C "\$\{head_dir\}"/u);
+  assert.match(classifier, /dependabot-policy\.mjs/u);
+  assert.match(classifier, /classify-dependabot-update\.mjs/u);
+  assert.match(classifier, /jq --exit-status '\.decision == "allow"'/u);
+  assert.match(ci, /dependency-files: \$\{\{ steps\.dependency-policy\.outputs\.changed_files \}\}/u);
+  assert.match(ci, /DEPENDENCY_FILES: \$\{\{ needs\.metadata\.outputs\.dependency-files \}\}/u);
+  assert.match(ci, /--mode verify --dependency-files-json "\$\{DEPENDENCY_FILES\}"/u);
 });
 
 test('minimum PHP tests use a hashed config and the locked binary directly', () => {

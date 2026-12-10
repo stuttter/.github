@@ -7,6 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { validateCompatibilityBaseline } from './compatibility-policy.mjs';
 
 const scriptRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const relaxableDependencyFiles = new Set([
+  'composer.json',
+  'composer.lock',
+  'package.json',
+  'package-lock.json',
+  'pnpm-lock.yaml',
+]);
 const supportedNodeVersions = new Set(['22', '24']);
 const supportedPnpmVersions = new Set(['12.26.0']);
 const supportedNodeScripts = new Set(['build:check']);
@@ -217,9 +224,24 @@ function regularContainedFile(root, path, context) {
   return destination;
 }
 
-export function verifyFileContracts(root, files, context) {
+export function parseDependencyFiles(value = '[]') {
+  let paths;
+  try {
+    paths = typeof value === 'string' ? JSON.parse(value) : value;
+  } catch (error) {
+    throw new Error(`Guarded dependency file list is invalid JSON: ${error.message}`);
+  }
+  if (!Array.isArray(paths) || new Set(paths).size !== paths.length || paths.some((path) => typeof path !== 'string' || !relaxableDependencyFiles.has(path))) {
+    throw new Error('Guarded dependency file list may contain only unique supported manifest and lockfile paths.');
+  }
+  return new Set(paths);
+}
+
+export function verifyFileContracts(root, files, context, dependencyFiles = new Set()) {
+  const relaxed = parseDependencyFiles([...dependencyFiles]);
   for (const file of files) {
     const source = readFileSync(regularContainedFile(root, file.path, context));
+    if (relaxed.has(file.path)) continue;
     const actual = createHash('sha256').update(source).digest('hex');
     const approved = typeof file.sha256 === 'string' ? [file.sha256] : file.sha256;
     if (!approved.includes(actual)) throw new Error(`${context}: ${file.path} does not match any centrally approved SHA-256.`);
@@ -234,14 +256,14 @@ function parseJsonFile(path, context) {
   }
 }
 
-export function validatePhpunitProject(root, contract) {
+export function validatePhpunitProject(root, contract, dependencyFiles = new Set()) {
   const composerPath = regularContainedFile(root, 'composer.json', 'Centrally enrolled PHPUnit');
   const lockPath = regularContainedFile(root, 'composer.lock', 'Centrally enrolled PHPUnit');
   const lock = parseJsonFile(lockPath, 'Centrally enrolled PHPUnit composer.lock');
   const packages = [...(Array.isArray(lock.packages) ? lock.packages : []), ...(Array.isArray(lock['packages-dev']) ? lock['packages-dev'] : [])];
   if (packages.filter((item) => item?.name === 'phpunit/phpunit').length !== 1) throw new Error('Centrally enrolled PHPUnit requires exactly one locked phpunit/phpunit package.');
   parseJsonFile(composerPath, 'Centrally enrolled PHPUnit composer.json');
-  verifyFileContracts(root, contract.files, 'Centrally enrolled PHPUnit');
+  verifyFileContracts(root, contract.files, 'Centrally enrolled PHPUnit', dependencyFiles);
 }
 
 export function validateInstalledPhpunit(root) {
@@ -253,7 +275,7 @@ export function validateInstalledPhpunit(root) {
   }
 }
 
-export function validateNodeProject(root, contract) {
+export function validateNodeProject(root, contract, dependencyFiles = new Set()) {
   const packagePath = regularContainedFile(root, 'package.json', 'Centrally enrolled Node check');
   regularContainedFile(root, 'package-lock.json', 'Centrally enrolled Node check');
   if (contract.pnpm) regularContainedFile(root, 'pnpm-lock.yaml', 'Centrally enrolled Node check');
@@ -266,16 +288,16 @@ export function validateNodeProject(root, contract) {
   for (const [name, command] of Object.entries(contract.scripts)) {
     if (actualScripts[name] !== command) throw new Error(`Centrally enrolled Node check requires scripts.${name} to match its approved command.`);
   }
-  verifyFileContracts(root, contract.files, 'Centrally enrolled Node check');
+  verifyFileContracts(root, contract.files, 'Centrally enrolled Node check', dependencyFiles);
 }
 
 export function validateSmokeProject(root, contract) {
   verifyFileContracts(root, contract.files, 'Centrally enrolled smoke check');
 }
 
-export function validateProjectFiles(root, checks) {
-  if (checks.phpunit !== false) validatePhpunitProject(root, checks.phpunit);
-  if (checks.node) validateNodeProject(root, checks.node);
+export function validateProjectFiles(root, checks, dependencyFiles = new Set()) {
+  if (checks.phpunit !== false) validatePhpunitProject(root, checks.phpunit, dependencyFiles);
+  if (checks.node) validateNodeProject(root, checks.node, dependencyFiles);
   if (checks.smoke) validateSmokeProject(root, checks.smoke);
 }
 
@@ -304,10 +326,10 @@ export function resolveProjectCheckPolicy(inventory, repository) {
 function parseArguments(argv) {
   const options = {};
   for (let index = 0; index < argv.length; index += 2) {
-    if (!['--repository', '--project-root', '--mode'].includes(argv[index]) || !argv[index + 1]) throw new Error('Usage: project-check-policy.mjs --repository owner/repository --project-root path [--mode outputs|verify|verify-installed]');
-    options[argv[index].slice(2).replace('-', '_')] = argv[index + 1];
+    if (!['--repository', '--project-root', '--mode', '--dependency-files-json'].includes(argv[index]) || !argv[index + 1]) throw new Error('Usage: project-check-policy.mjs --repository owner/repository --project-root path [--mode outputs|verify|verify-installed] [--dependency-files-json JSON]');
+    options[argv[index].slice(2).replaceAll('-', '_')] = argv[index + 1];
   }
-  if (!options.repository || !options.project_root) throw new Error('Usage: project-check-policy.mjs --repository owner/repository --project-root path [--mode outputs|verify|verify-installed]');
+  if (!options.repository || !options.project_root) throw new Error('Usage: project-check-policy.mjs --repository owner/repository --project-root path [--mode outputs|verify|verify-installed] [--dependency-files-json JSON]');
   if (options.mode && !['outputs', 'verify', 'verify-installed'].includes(options.mode)) throw new Error('--mode must be outputs, verify, or verify-installed.');
   return options;
 }
@@ -318,7 +340,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     const inventory = JSON.parse(readFileSync(resolve(scriptRoot, 'portfolio/plugins.json'), 'utf8'));
     const policy = resolveProjectCheckPolicy(inventory, options.repository);
     const target = inventory.repositories.find((item) => item.repository === options.repository);
-    validateProjectFiles(options.project_root, target.checks);
+    const dependencyFiles = parseDependencyFiles(options.dependency_files_json);
+    validateProjectFiles(options.project_root, target.checks, dependencyFiles);
     if (options.mode === 'verify-installed' && target.checks.phpunit !== false) validateInstalledPhpunit(options.project_root);
     if ((options.mode ?? 'outputs') === 'outputs') {
       process.stdout.write(`matrix=${JSON.stringify(policy.matrix)}\n`);
