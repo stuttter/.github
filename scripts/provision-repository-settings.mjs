@@ -8,7 +8,6 @@ import { loadInventory } from './sync-plugin-standards.mjs';
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const organization = 'stuttter';
 const actionsAppId = 15368;
-export const dependabotAutomergeCheckContext = 'Dependabot auto-merge / Guarded dependency merge';
 const apiHeaders = ['-H', 'Accept: application/vnd.github+json', '-H', 'X-GitHub-Api-Version: 2026-03-10'];
 
 export const settingsUsage = `Usage:
@@ -70,10 +69,6 @@ export function requiredCheckContexts(target) {
       `validate / WordPress stable / PHP 8.4 / ${topology}`,
       `validate / WordPress trunk / PHP 8.4 / ${topology}`,
     );
-  }
-
-  if (target.dependency_policy?.auto_merge === true) {
-    contexts.push(dependabotAutomergeCheckContext);
   }
 
   contexts.push(...(target.protection?.extra_required_checks || []));

@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: '8.4'
+      checkout-ref:
+        description: Optional exact plugin commit for a trusted post-merge dispatch.
+        required: false
+        type: string
+        default: ''
       build-artifact:
         description: Build and upload a production ZIP.
         required: false
@@ -34,13 +39,17 @@ jobs:
     steps:
       - name: Validate immutable policy reference
         env:
+          CHECKOUT_REF: ${{ inputs.checkout-ref }}
           POLICY_REF: ${{ job.workflow_sha }}
         shell: bash
-        run: '[[ "${POLICY_REF}" =~ ^[0-9a-f]{40}$ ]]'
+        run: |
+          [[ "${POLICY_REF}" =~ ^[0-9a-f]{40}$ ]]
+          [[ -z "${CHECKOUT_REF}" || "${CHECKOUT_REF}" =~ ^[0-9a-f]{40}$ ]]
 
       - name: Check out plugin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
 
       - name: Check out portfolio standard
@@ -84,6 +93,7 @@ jobs:
       - name: Check out plugin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
 
       - name: Set up PHP
@@ -128,6 +138,7 @@ jobs:
       - name: Check out plugin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
 
       - name: Validate pull request base reference
@@ -215,6 +226,7 @@ jobs:
       - name: Check out plugin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
 
       - name: Check out portfolio standard for project checks
@@ -322,6 +334,7 @@ jobs:
         if: ${{ needs.metadata.outputs.plugin_check == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
 
       - name: Reject repository-controlled wp-env configuration
@@ -386,6 +399,7 @@ jobs:
         if: ${{ matrix.target != 'disabled' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
 
       - name: Check out portfolio standard
@@ -489,6 +503,7 @@ jobs:
       - name: Check out plugin
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
 
       - name: Check out portfolio standard

@@ -4,6 +4,9 @@ import test from 'node:test';
 import { resolveDependabotPolicy } from '../scripts/dependabot-policy.mjs';
 
 const reusable = readFileSync(new URL('../.github/workflows/wordpress-plugin-dependabot-automerge.yml', import.meta.url), 'utf8');
+const caller = readFileSync(new URL('../fleet/templates/dependabot-automerge.yml', import.meta.url), 'utf8');
+const ciCaller = readFileSync(new URL('../fleet/templates/ci.yml', import.meta.url), 'utf8');
+const ciReusable = readFileSync(new URL('../.github/workflows/wordpress-plugin-ci.yml', import.meta.url), 'utf8');
 
 const target = {
   repository: 'stuttter/example-plugin',
@@ -24,8 +27,6 @@ test('resolves only an explicitly enrolled repository policy', () => {
   const policy = resolveDependabotPolicy({ repositories: [target] }, target.repository);
   assert.deepEqual(policy.policy, { allow_minor: true, sync_pnpm_lock: false });
   assert.equal(policy.release_branch, 'master');
-  assert.equal(policy.gate_check, 'Dependabot auto-merge / Guarded dependency merge');
-  assert.ok(policy.required_checks.includes(policy.gate_check));
   assert.ok(policy.required_checks.includes('validate / Metadata'));
   assert.ok(policy.required_checks.includes('validate / Production artifact'));
 
@@ -43,16 +44,26 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /--match-head-commit "\$\{EXPECTED_HEAD_SHA\}"/);
   assert.match(reusable, /--auto/);
   assert.match(reusable, /--disable-auto/);
-  assert.match(reusable, /checks: write/);
-  assert.match(reusable, /Open guarded merge gate/);
-  assert.match(reusable, /mergeable_state == "blocked"/);
+  assert.match(reusable, /checks: read/);
+  assert.match(reusable, /mergeable_state == "clean"/);
   assert.match(reusable, /rules\/branches\/\$\{encoded_branch\}/);
   assert.match(reusable, /\.app\.id == 15368/);
+  assert.match(reusable, /\.author\.login == "dependabot\[bot\]"/);
+  assert.match(reusable, /\.committer\.login == "web-flow"/);
   assert.match(reusable, /post-merge:/);
-  assert.match(reusable, /event=push&head_sha=\$\{MERGE_COMMIT\}/);
+  assert.match(reusable, /event_type:"dependabot-post-merge-ci"/);
+  assert.match(reusable, /event=repository_dispatch/);
+  assert.match(reusable, /\.display_title == \$title/);
   assert.match(reusable, /\.commit\.verification\.verified/);
   assert.match(reusable, /reviewThreads\(first:100\)/);
+  assert.match(caller, /group: dependabot-automerge-\$\{\{ github\.repository \}\}/);
+  assert.match(caller, /head\.repo\.id == github\.event\.repository\.id/);
+  assert.match(ciCaller, /repository_dispatch:/);
+  assert.match(ciCaller, /dependabot-post-merge-ci/);
+  assert.match(ciCaller, /checkout-ref: \$\{\{ github\.event_name == 'repository_dispatch'/);
+  assert.match(ciReusable, /ref: \$\{\{ inputs\.checkout-ref \|\| github\.sha \}\}/);
   assert.doesNotMatch(reusable, /pull_request_target/);
+  assert.doesNotMatch(reusable, /Open guarded merge gate/);
   assert.doesNotMatch(reusable, /branches\/\$\{encoded_branch\}\/protection/);
   assert.doesNotMatch(reusable, /--admin/);
   assert.doesNotMatch(reusable, /npm (?:ci|install)|composer install/);

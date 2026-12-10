@@ -167,11 +167,6 @@ test('required checks are deterministic and preserve declared local gates', () =
   delete withoutMatrix.manifest.php_matrix;
   assert.ok(requiredCheckContexts(withoutMatrix).includes('validate / PHP 7.4 syntax'));
 
-  const withDependabotAutomerge = {
-    ...target,
-    dependency_policy: { auto_merge: true, allow_minor: true, sync_pnpm_lock: false },
-  };
-  assert.ok(requiredCheckContexts(withDependabotAutomerge).includes('Dependabot auto-merge / Guarded dependency merge'));
 });
 
 test('clean inspection verifies ownership, signatures, settings, protection, and security', () => {

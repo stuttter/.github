@@ -10,13 +10,13 @@ on:
 
 permissions:
   actions: read
-  checks: write
+  checks: read
   contents: write
   pull-requests: write
   statuses: read
 
 concurrency:
-  group: dependabot-automerge-${{ github.repository }}-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  group: dependabot-automerge-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
@@ -24,5 +24,6 @@ jobs:
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.pull_requests[0] != null
+      github.event.workflow_run.pull_requests[0] != null &&
+      github.event.workflow_run.pull_requests[0].head.repo.id == github.event.repository.id
     uses: stuttter/.github/.github/workflows/wordpress-plugin-dependabot-automerge.yml@{{policy_ref}}
