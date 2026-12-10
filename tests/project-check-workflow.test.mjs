@@ -17,9 +17,42 @@ function workflowStep(workflow, name) {
 }
 
 test('CI project matrix comes only from immutable central policy', () => {
-  assert.match(ci, /project-check-policy\.mjs --repository "\$\{TARGET_REPOSITORY\}" --project-root \. >> "\$\{GITHUB_OUTPUT\}"/u);
+  assert.match(ci, /project-check-policy\.mjs --repository "\$\{TARGET_REPOSITORY\}" --project-root \. --dependency-files-json "\$\{DEPENDENCY_FILES\}" >> "\$\{GITHUB_OUTPUT\}"/u);
   assert.match(ci, /matrix: \$\{\{ fromJSON\(needs\.metadata\.outputs\.project-check-matrix\) \}\}/u);
   assert.doesNotMatch(ci, /plugin-standard[^\n]*(?:node|smoke|script)/u);
+});
+
+test('CI relaxes dependency hashes only after exact guarded Dependabot classification', () => {
+  const metadataCheckout = workflowStep(ci, 'Check out plugin');
+  assert.doesNotMatch(metadataCheckout, /github\.event\.pull_request\.head\.sha/u);
+  const classifier = workflowStep(ci, 'Classify guarded Dependabot dependency change');
+  assert.match(classifier, /EVENT_ACTOR: \$\{\{ github\.actor \}\}/u);
+  assert.match(classifier, /PULL_REQUEST_AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}/u);
+  assert.match(classifier, /test "\$\{BASE_REPOSITORY_ID\}" = "\$\{TARGET_REPOSITORY_ID\}"/u);
+  assert.match(classifier, /test "\$\{HEAD_REPOSITORY_ID\}" = "\$\{TARGET_REPOSITORY_ID\}"/u);
+  assert.match(classifier, /git fetch --no-tags --depth=1 origin "\$\{BASE_SHA\}"/u);
+  assert.match(classifier, /git fetch --no-tags --depth=1 origin "\$\{HEAD_SHA\}"/u);
+  assert.match(classifier, /git cat-file -e "\$\{HEAD_SHA\}\^\{commit\}"/u);
+  assert.match(classifier, /git worktree add --detach "\$\{base_dir\}" "\$\{BASE_SHA\}"/u);
+  assert.match(classifier, /git worktree add --detach "\$\{head_dir\}" "\$\{HEAD_SHA\}"/u);
+  assert.doesNotMatch(classifier, /git archive/u);
+  assert.match(classifier, /dependabot-policy\.mjs/u);
+  assert.match(classifier, /--allow-unenrolled/u);
+  assert.match(classifier, /\.enrolled == false/u);
+  assert.match(classifier, /classify-dependabot-update\.mjs/u);
+  assert.match(classifier, /classifier_status == 1/u);
+  assert.match(classifier, /\.decision == "deny"/u);
+  assert.match(classifier, /classifier_status != 0/u);
+  assert.match(classifier, /jq --exit-status '\.decision == "allow"'/u);
+  assert.match(ci, /dependency-files: \$\{\{ steps\.dependency-policy\.outputs\.changed_files \}\}/u);
+  assert.match(ci, /DEPENDENCY_FILES: \$\{\{ needs\.metadata\.outputs\.dependency-files \}\}/u);
+  assert.match(ci, /--mode verify --dependency-files-json "\$\{DEPENDENCY_FILES\}"/u);
+  const checkout = workflowStep(ci, 'Check out plugin for project checks');
+  assert.match(checkout, /needs\.metadata\.outputs\.dependency-files != '\[\]'/u);
+  assert.match(checkout, /github\.event\.pull_request\.head\.sha \|\| github\.sha/u);
+  const head = workflowStep(ci, 'Verify guarded dependency head');
+  assert.match(head, /if: \$\{\{ needs\.metadata\.outputs\.dependency-files != '\[\]' \}\}/u);
+  assert.match(head, /test "\$\(git rev-parse HEAD\)" = "\$\{HEAD_SHA\}"/u);
 });
 
 test('minimum PHP tests use a hashed config and the locked binary directly', () => {

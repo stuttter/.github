@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       project-check-matrix: ${{ steps.project-policy.outputs.matrix }}
+      dependency-files: ${{ steps.dependency-policy.outputs.changed_files }}
       plugin_check: ${{ steps.integration-policy.outputs.plugin_check }}
       integration_matrix: ${{ steps.integration-policy.outputs.matrix }}
     steps:
@@ -51,6 +52,73 @@ jobs:
           path: .portfolio-standard
           persist-credentials: false
 
+      - name: Classify guarded Dependabot dependency change
+        id: dependency-policy
+        env:
+          BASE_REPOSITORY_ID: ${{ github.event.pull_request.base.repo.id }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_ACTOR: ${{ github.actor }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPOSITORY_ID: ${{ github.event.pull_request.head.repo.id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST_AUTHOR: ${{ github.event.pull_request.user.login }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+          TARGET_REPOSITORY_ID: ${{ github.event.repository.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo 'changed_files=[]' >> "${GITHUB_OUTPUT}"
+          if [[ "${EVENT_NAME}" != 'pull_request' || "${EVENT_ACTOR}" != 'dependabot[bot]' || "${PULL_REQUEST_AUTHOR}" != 'dependabot[bot]' ]]; then
+            exit 0
+          fi
+
+          [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${TARGET_REPOSITORY_ID}" =~ ^[1-9][0-9]*$ ]]
+          test "${BASE_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
+          test "${HEAD_REPOSITORY_ID}" = "${TARGET_REPOSITORY_ID}"
+
+          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          git fetch --no-tags --depth=1 origin "${HEAD_SHA}"
+          git cat-file -e "${BASE_SHA}^{commit}"
+          git cat-file -e "${HEAD_SHA}^{commit}"
+          base_dir="${RUNNER_TEMP}/dependabot-base"
+          head_dir="${RUNNER_TEMP}/dependabot-head"
+          git worktree add --detach "${base_dir}" "${BASE_SHA}"
+          git worktree add --detach "${head_dir}" "${HEAD_SHA}"
+
+          node .portfolio-standard/scripts/dependabot-policy.mjs \
+            --repository "${TARGET_REPOSITORY}" \
+            --allow-unenrolled \
+            > "${RUNNER_TEMP}/dependabot-policy.json"
+          if jq --exit-status '.enrolled == false' "${RUNNER_TEMP}/dependabot-policy.json" > /dev/null; then
+            exit 0
+          fi
+          jq --exit-status '.policy | type == "object"' "${RUNNER_TEMP}/dependabot-policy.json" > /dev/null
+          jq '.policy' "${RUNNER_TEMP}/dependabot-policy.json" \
+            > "${RUNNER_TEMP}/dependabot-classifier-policy.json"
+          set +e
+          node .portfolio-standard/scripts/classify-dependabot-update.mjs \
+            --base-dir "${base_dir}" \
+            --head-dir "${head_dir}" \
+            --policy "${RUNNER_TEMP}/dependabot-classifier-policy.json" \
+            --repository "${TARGET_REPOSITORY}" \
+            > "${RUNNER_TEMP}/dependabot-classification.json"
+          classifier_status=$?
+          set -e
+
+          if (( classifier_status == 1 )); then
+            jq --exit-status '.decision == "deny"' "${RUNNER_TEMP}/dependabot-classification.json" > /dev/null
+            exit 0
+          fi
+          if (( classifier_status != 0 )); then
+            jq . "${RUNNER_TEMP}/dependabot-classification.json"
+            exit 1
+          fi
+          jq --exit-status '.decision == "allow"' "${RUNNER_TEMP}/dependabot-classification.json" > /dev/null
+          echo "changed_files=$(jq --compact-output '.changed_files' "${RUNNER_TEMP}/dependabot-classification.json")" >> "${GITHUB_OUTPUT}"
+
       - name: Validate plugin metadata
         run: php .portfolio-standard/scripts/validate-plugin.php .
 
@@ -63,8 +131,9 @@ jobs:
       - name: Resolve trusted project checks
         id: project-policy
         env:
+          DEPENDENCY_FILES: ${{ steps.dependency-policy.outputs.changed_files }}
           TARGET_REPOSITORY: ${{ github.repository }}
-        run: node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . >> "${GITHUB_OUTPUT}"
+        run: node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --dependency-files-json "${DEPENDENCY_FILES}" >> "${GITHUB_OUTPUT}"
 
       - name: Resolve trusted integration policy
         id: integration-policy
@@ -208,14 +277,29 @@ jobs:
     needs: metadata
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      DEPENDENCY_FILES: ${{ needs.metadata.outputs.dependency-files }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.metadata.outputs.project-check-matrix) }}
     steps:
-      - name: Check out plugin
+      - name: Check out plugin for project checks
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.metadata.outputs.dependency-files != '[]' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+
+      - name: Verify guarded dependency head
+        if: ${{ needs.metadata.outputs.dependency-files != '[]' }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${EVENT_NAME}" = 'pull_request'
+          [[ "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "${HEAD_SHA}"
 
       - name: Check out portfolio standard for project checks
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -243,10 +327,10 @@ jobs:
           set -euo pipefail
 
           test "${PHPUNIT_CONFIG}" = 'phpunit.xml.dist'
-          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify
+          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify --dependency-files-json "${DEPENDENCY_FILES}"
           composer validate --strict
           composer install --no-interaction --no-progress --prefer-dist --no-plugins --no-scripts
-          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify-installed
+          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify-installed --dependency-files-json "${DEPENDENCY_FILES}"
           junit_result="${RUNNER_TEMP}/phpunit-junit.xml"
           set +e
           vendor/bin/phpunit --configuration "${PHPUNIT_CONFIG}" --log-junit "${junit_result}"
@@ -271,7 +355,7 @@ jobs:
         run: |
           set -euo pipefail
           test "${NODE_BUILD_SCRIPT}" = 'build:check'
-          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify
+          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify --dependency-files-json "${DEPENDENCY_FILES}"
           if [[ -n "${PNPM_VERSION}" ]]; then
             test "${PNPM_VERSION}" = '12.26.0'
             npm ci --ignore-scripts --prefix .portfolio-standard/tools/pnpm
@@ -280,7 +364,7 @@ jobs:
             git diff --exit-code
           fi
           npm ci --ignore-scripts
-          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify
+          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify --dependency-files-json "${DEPENDENCY_FILES}"
           npm run-script "${NODE_BUILD_SCRIPT}"
 
       - name: Run isolated live smoke check
@@ -300,7 +384,7 @@ jobs:
           test ! -L "${SMOKE_SCRIPT}"
           resolved_script="$(realpath "${SMOKE_SCRIPT}")"
           [[ "${resolved_script}" == "${GITHUB_WORKSPACE}/"* ]]
-          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify
+          node .portfolio-standard/scripts/project-check-policy.mjs --repository "${TARGET_REPOSITORY}" --project-root . --mode verify --dependency-files-json "${DEPENDENCY_FILES}"
           bash -- "${SMOKE_SCRIPT}"
 
       - name: Confirm no project-specific checks are enrolled

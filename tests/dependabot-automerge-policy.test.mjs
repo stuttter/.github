@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { resolveDependabotPolicy } from '../scripts/dependabot-policy.mjs';
+import { resolveDependabotPolicy, resolveOptionalDependabotPolicy } from '../scripts/dependabot-policy.mjs';
 
 const reusable = readFileSync(new URL('../.github/workflows/wordpress-plugin-dependabot-automerge.yml', import.meta.url), 'utf8');
 const caller = readFileSync(new URL('../fleet/templates/dependabot-automerge.yml', import.meta.url), 'utf8');
@@ -35,6 +35,11 @@ test('resolves only an explicitly enrolled repository policy', () => {
   assert.throws(
     () => resolveDependabotPolicy({ repositories: [disabled] }, disabled.repository),
     /not enrolled in guarded Dependabot auto-merge/,
+  );
+  assert.equal(resolveOptionalDependabotPolicy({ repositories: [disabled] }, disabled.repository), null);
+  assert.throws(
+    () => resolveOptionalDependabotPolicy({ repositories: [] }, target.repository),
+    /must have exactly one portfolio inventory entry/,
   );
 });
 

@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import {
+  parseDependencyFiles,
   resolveProjectCheckPolicy,
   validateInstalledPhpunit,
   validateNodeProject,
@@ -233,6 +234,24 @@ test('project file contracts accept any explicitly approved transitional hash', 
   assert.throws(() => validatePhpunitProject(root, contract), /does not match any centrally approved SHA-256/u);
 });
 
+test('guarded dependency files relax only manifest and lockfile hashes', (t) => {
+  const root = phpunitProject();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const contract = phpunitContract();
+
+  put(root, 'composer.json', `${JSON.stringify({ description: 'updated', scripts: { test: 'phpunit' } })}\n`);
+  assert.doesNotThrow(() => validatePhpunitProject(root, contract, parseDependencyFiles('["composer.json"]')));
+
+  put(root, 'tests/bootstrap.php', '<?php // bypass\n');
+  assert.throws(
+    () => validatePhpunitProject(root, contract, parseDependencyFiles('["composer.json"]')),
+    /tests\/bootstrap\.php does not match/u,
+  );
+  assert.throws(() => parseDependencyFiles('["tests/bootstrap.php"]'), /only unique supported manifest and lockfile paths/u);
+  assert.throws(() => parseDependencyFiles('["composer.json","composer.json"]'), /only unique supported manifest and lockfile paths/u);
+  assert.throws(() => parseDependencyFiles('{"composer.json":true}'), /only unique supported manifest and lockfile paths/u);
+});
+
 test('PHPUnit contracts cannot retain dormant repository-local PHPCS tooling', () => {
   for (const path of ['.phpcs.xml', '.phpcs.xml.dist', 'phpcs.xml', 'phpcs.xml.dist', 'scripts/check-phpcs-baseline.php']) {
     const contract = phpunitContract();
@@ -308,6 +327,10 @@ test('Node command and transitive alias drift fail closed', (t) => {
   assert.doesNotThrow(() => validateNodeProject(root, contract));
   put(root, 'package.json', `${JSON.stringify({ scripts: { ...contract.scripts, 'build:check': 'true' } })}\n`);
   assert.throws(() => validateNodeProject(root, contract), /scripts\.build:check/u);
+  assert.throws(
+    () => validateNodeProject(root, contract, parseDependencyFiles('["package.json"]')),
+    /scripts\.build:check/u,
+  );
   put(root, 'package.json', `${JSON.stringify({ scripts: { ...contract.scripts, build: 'true' } })}\n`);
   assert.throws(() => validateNodeProject(root, contract), /scripts\.build/u);
   put(root, 'package.json', `${JSON.stringify({ scripts: { ...contract.scripts, release: 'true' } })}\n`);
@@ -357,6 +380,13 @@ test('CLI loads its adjacent immutable inventory and emits exact GitHub outputs'
   assert.equal(success.status, 0, success.stderr);
   const expectedMatrix = resolveProjectCheckPolicy({ repositories: [target('example/cli', { phpunit: phpunitContract() })] }, 'example/cli').matrix;
   assert.equal(success.stdout, `matrix=${JSON.stringify(expectedMatrix)}\nnode_enabled=false\nnode_version=\nnode_pnpm_version=\nnode_script=\nphpunit_enabled=true\nphpunit_config=phpunit.xml.dist\n`);
+
+  put(root, 'composer.json', `${JSON.stringify({ description: 'guarded update', scripts: { test: 'phpunit' } })}\n`);
+  const guarded = spawnSync(process.execPath, [join(standard, 'scripts/project-check-policy.mjs'), '--repository', 'example/cli', '--project-root', root, '--dependency-files-json', '["composer.json"]'], { cwd: root, encoding: 'utf8' });
+  assert.equal(guarded.status, 0, guarded.stderr);
+  const unsafe = spawnSync(process.execPath, [join(standard, 'scripts/project-check-policy.mjs'), '--repository', 'example/cli', '--project-root', root, '--dependency-files-json', '["tests/bootstrap.php"]'], { cwd: root, encoding: 'utf8' });
+  assert.equal(unsafe.status, 2);
+  assert.match(unsafe.stderr, /only unique supported manifest and lockfile paths/u);
 
   const missingRoot = spawnSync(process.execPath, [join(standard, 'scripts/project-check-policy.mjs'), '--repository', 'example/cli'], { cwd: root, encoding: 'utf8' });
   assert.equal(missingRoot.status, 2);

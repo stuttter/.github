@@ -7,7 +7,7 @@ import { loadInventory } from './sync-plugin-standards.mjs';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export function resolveDependabotPolicy(inventory, repository) {
+export function resolveOptionalDependabotPolicy(inventory, repository) {
   const targets = inventory.repositories.filter((target) => target.repository === repository);
   if (targets.length !== 1) throw new Error(`${repository} must have exactly one portfolio inventory entry.`);
 
@@ -18,7 +18,7 @@ export function resolveDependabotPolicy(inventory, repository) {
     !target.managed_paths.includes('dependabot') ||
     target.dependency_policy?.auto_merge !== true
   ) {
-    throw new Error(`${repository} is not enrolled in guarded Dependabot auto-merge.`);
+    return null;
   }
 
   return {
@@ -33,18 +33,31 @@ export function resolveDependabotPolicy(inventory, repository) {
   };
 }
 
+export function resolveDependabotPolicy(inventory, repository) {
+  const policy = resolveOptionalDependabotPolicy(inventory, repository);
+  if (!policy) throw new Error(`${repository} is not enrolled in guarded Dependabot auto-merge.`);
+  return policy;
+}
+
 function parseArguments(argumentsList) {
-  if (argumentsList.length !== 2 || argumentsList[0] !== '--repository' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(argumentsList[1])) {
-    throw new Error('Usage: dependabot-policy.mjs --repository OWNER/REPOSITORY');
+  if (
+    ![2, 3].includes(argumentsList.length) ||
+    argumentsList[0] !== '--repository' ||
+    !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(argumentsList[1]) ||
+    (argumentsList.length === 3 && argumentsList[2] !== '--allow-unenrolled')
+  ) {
+    throw new Error('Usage: dependabot-policy.mjs --repository OWNER/REPOSITORY [--allow-unenrolled]');
   }
-  return argumentsList[1];
+  return { allowUnenrolled: argumentsList.length === 3, repository: argumentsList[1] };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const repository = parseArguments(process.argv.slice(2));
+    const { allowUnenrolled, repository } = parseArguments(process.argv.slice(2));
     const inventory = loadInventory(resolve(repositoryRoot, 'portfolio/plugins.json'));
-    process.stdout.write(`${JSON.stringify(resolveDependabotPolicy(inventory, repository), null, 2)}\n`);
+    const policy = resolveOptionalDependabotPolicy(inventory, repository);
+    if (!policy && !allowUnenrolled) throw new Error(`${repository} is not enrolled in guarded Dependabot auto-merge.`);
+    process.stdout.write(`${JSON.stringify(policy ?? { schema_version: 1, repository, enrolled: false }, null, 2)}\n`);
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 2;
