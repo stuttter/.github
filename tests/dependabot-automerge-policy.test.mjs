@@ -64,11 +64,12 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.match(reusable, /\.commit\.verification\.verified/);
   assert.match(reusable, /reviewThreads\(first:100\)/);
   assert.match(reusable, /Wait for earlier dependency evaluations/);
-  assert.match(reusable, /for status in queued in_progress requested waiting pending/);
-  assert.match(reusable, /status=\$\{status\}&per_page=100/);
+  assert.match(reusable, /actions\/workflows\/dependabot-automerge\.yml\/runs\?per_page=100/);
+  assert.match(reusable, /\.status != "completed"/);
   assert.match(reusable, /CURRENT_RUN_ATTEMPT/);
-  assert.match(reusable, /candidate_run_id < CURRENT_RUN_ID/);
+  assert.match(reusable, /\.id < \$current/);
   assert.match(reusable, /\$report\[0\]\.changed_files \| type/);
+  assert.match(reusable, /commits\/\$\{encoded_branch\}.*EXPECTED_BASE_SHA/s);
   assert.doesNotMatch(reusable, /concurrency:/);
   assert.doesNotMatch(caller, /concurrency:/);
   assert.match(reusable, /merged_by\.login == "github-actions\[bot\]"/);

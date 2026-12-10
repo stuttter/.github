@@ -100,11 +100,9 @@ test('retiring auto-merge preserves an unmarked repository workflow', () => {
     retired.dependency_policy.auto_merge = false;
 
     const result = synchronize({ root, target: retired, policyRef, mode: 'apply' });
-    assert.deepEqual(result.conflicts, [{
-      path: '.github/workflows/dependabot-automerge.yml',
-      reason: 'retired workflow has no fleet-managed marker',
-    }]);
+    assert.deepEqual(result.conflicts, []);
     assert.equal(readFileSync(workflow, 'utf8'), '# Repository-owned workflow.\n');
+    assert.equal(synchronize({ root, target: retired, policyRef, mode: 'audit' }).clean, true);
   } finally {
     cleanup();
   }

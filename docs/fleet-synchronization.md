@@ -54,6 +54,12 @@ removes a retired managed caller. A denied dependency diff is an expected
 no-op, not an automation failure, and the normal human review path remains
 available.
 
+If post-merge Plugin CI times out or fails for an environmental reason, rerun
+the failed job after the environment recovers. The job dispatches and verifies
+Plugin CI again for the same signed merge commit. If the queue itself reaches
+its five-hour maintenance limit, ask Dependabot to rebase the still-open pull
+request so a fresh successful Plugin CI run starts a new guarded evaluation.
+
 ## Local audit and application
 
 Audit is the default operating posture. It writes JSON to standard output and

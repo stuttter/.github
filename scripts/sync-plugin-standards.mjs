@@ -295,9 +295,7 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
       conflicts.push({ path: relativePath, reason: safety.reason });
     } else if (existsSync(safety.path)) {
       const current = readFileSync(safety.path, 'utf8');
-      if (!current.startsWith(`${managedMarker}\n`)) {
-        conflicts.push({ path: relativePath, reason: 'retired workflow has no fleet-managed marker' });
-      } else {
+      if (current.startsWith(`${managedMarker}\n`)) {
         changes.push({ path: relativePath, action: 'remove' });
         removals.push(relativePath);
       }
