@@ -111,8 +111,8 @@ export function loadInventory(path) {
       } else {
         for (const key of Object.keys(policy)) if (!allowed.has(key)) errors.push(`${context}.dependency_policy has unsupported key ${key}.`);
         for (const key of allowed) if (typeof policy[key] !== 'boolean') errors.push(`${context}.dependency_policy.${key} must be boolean.`);
-        if (policy.auto_merge === true && (item.enabled !== true || !item.managed_paths?.includes('ci') || !item.managed_paths?.includes('dependabot'))) {
-          errors.push(`${context}.dependency_policy.auto_merge requires enabled fleet-managed CI and Dependabot configuration.`);
+        if (policy.auto_merge === true && item.enabled === true && (!item.managed_paths?.includes('ci') || !item.managed_paths?.includes('dependabot'))) {
+          errors.push(`${context}.dependency_policy.auto_merge requires fleet-managed CI and Dependabot configuration when the target is enabled.`);
         }
         if (policy.sync_pnpm_lock === true) {
           const nodeFiles = new Set(item.checks?.node?.files?.map(({ path }) => path) || []);

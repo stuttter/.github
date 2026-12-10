@@ -369,7 +369,6 @@ test('enabled inventory repositories cannot regress below the WordPress 6.4 base
   legacy.manifest.minimum_wordpress = '6.3';
   const disabledLegacy = structuredClone(legacy);
   disabledLegacy.enabled = false;
-  disabledLegacy.dependency_policy.auto_merge = false;
   const { root, cleanup } = fixture();
   const path = join(root, 'inventory.json');
   try {
@@ -479,7 +478,7 @@ test('guarded auto-merge requires explicit complete policy and centrally managed
     const unmanaged = structuredClone(target);
     unmanaged.managed_paths = ['dependabot'];
     writeFileSync(path, JSON.stringify({ repositories: [unmanaged] }));
-    assert.throws(() => loadInventory(path), /auto_merge requires enabled fleet-managed CI/);
+    assert.throws(() => loadInventory(path), /auto_merge requires fleet-managed CI/);
   } finally {
     cleanup();
   }
