@@ -100,6 +100,7 @@ jobs:
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.head_repository.id }}
           RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
           TARGET_REPOSITORY: ${{ github.repository }}
           TARGET_REPOSITORY_ID: ${{ github.event.repository.id }}
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
@@ -113,6 +114,7 @@ jobs:
           [[ "${TARGET_REPOSITORY_ID}" =~ ^[1-9][0-9]*$ ]]
           [[ "${TARGET_REPOSITORY}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
           test "${WORKFLOW_NAME}" = 'Plugin CI'
+          test "${RUN_WORKFLOW_PATH}" = '.github/workflows/ci.yml'
           test "${RUN_EVENT}" = 'pull_request'
           test "${RUN_ACTOR}" = 'dependabot[bot]'
           test "${RUN_CONCLUSION}" = 'success'
@@ -201,6 +203,14 @@ jobs:
             [[ "${recovery_commit}" =~ ^[0-9a-f]{40}$ ]]
             encoded_branch="$(jq --null-input --raw-output --arg value "${release_branch}" '$value | @uri')"
             test "$(gh api "repos/${TARGET_REPOSITORY}/commits/${encoded_branch}" --jq '.sha')" = "${recovery_commit}"
+            recovery_commit_file="${RUNNER_TEMP}/recovery-commit.json"
+            gh api "repos/${TARGET_REPOSITORY}/commits/${recovery_commit}" > "${recovery_commit_file}"
+            jq --exit-status \
+              --arg base "${EXPECTED_BASE_SHA}" \
+              '.commit.verification.verified == true and
+               (.parents | length) == 1 and
+               .parents[0].sha == $base' \
+              "${recovery_commit_file}" > /dev/null
             {
               echo 'applicable=false'
               echo "merge_commit=${recovery_commit}"

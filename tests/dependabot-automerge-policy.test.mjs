@@ -79,6 +79,10 @@ test('trusted merge workflow never executes the dependency branch or bypasses pr
   assert.doesNotMatch(caller, /concurrency:/);
   assert.match(reusable, /merged_by\.login == "github-actions\[bot\]"/);
   assert.match(reusable, /Recovery: pull request/);
+  assert.match(reusable, /RUN_WORKFLOW_PATH: \$\{\{ github\.event\.workflow_run\.path \}\}/);
+  assert.match(reusable, /test "\$\{RUN_WORKFLOW_PATH\}" = '\.github\/workflows\/ci\.yml'/);
+  assert.match(reusable, /recovery-commit\.json/);
+  assert.match(reusable, /recovery_commit_file[\s\S]*\.parents\[0\]\.sha == \$base/);
   assert.match(reusable, /head or base moved during final check verification/);
   assert.doesNotMatch(reusable, /updatePullRequestBranch/);
   assert.doesNotMatch(reusable, /event_type:"dependabot-refresh"/);
