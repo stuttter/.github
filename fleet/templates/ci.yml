@@ -3,11 +3,27 @@ name: Plugin CI
 run-name: >-
   ${{ github.event_name == 'repository_dispatch'
       && format('Plugin CI for {0}', github.event.client_payload.merge_commit)
+      || github.event_name == 'workflow_dispatch'
+      && format('Plugin CI for Dependabot update #{0} at {1}..{2}', inputs.dependabot-pr-number, inputs.dependabot-base-sha, inputs.dependabot-head-sha)
       || github.event.pull_request.title
       || github.event.head_commit.message
       || 'Plugin CI' }}
 
 on:
+  workflow_dispatch:
+    inputs:
+      dependabot-pr-number:
+        description: Dependabot pull request number for a trusted refresh.
+        required: true
+        type: string
+      dependabot-base-sha:
+        description: Exact release-branch base tested by the refresh.
+        required: true
+        type: string
+      dependabot-head-sha:
+        description: Exact rebased Dependabot head tested by the refresh.
+        required: true
+        type: string
   pull_request:
   push:
     branches:
@@ -18,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   validate:
@@ -25,3 +42,6 @@ jobs:
     with:
       php-versions: '{{php_matrix_json}}'
       quality-php-version: '{{quality_php_version}}'
+      dependabot-pr-number: ${{ inputs.dependabot-pr-number || '' }}
+      dependabot-base-sha: ${{ inputs.dependabot-base-sha || '' }}
+      dependabot-head-sha: ${{ inputs.dependabot-head-sha || '' }}

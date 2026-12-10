@@ -18,6 +18,7 @@ The synchronizer manages only these paths:
 - `.github/skills/code-review/SKILL.md` for enabled repositories;
 - `.github/workflows/ci.yml`;
 - `.github/workflows/dependabot-automerge.yml`;
+- `.github/workflows/dependabot-refresh.yml`;
 - `.github/workflows/release.yml`;
 - `.github/dependabot.yml`.
 
@@ -45,9 +46,13 @@ caller a signed merge commit through a bounded `repository_dispatch` and
 verifies that the run head is that exact release-branch tip. GitHub's native
 FIFO concurrency queue serializes evaluations and post-merge verification per
 repository without occupying a runner or canceling an older pending run. After
-verification, GitHub rebases any remaining behind Dependabot branches so their
-new heads receive fresh Plugin CI. A later dependency merge is blocked when the
-current tip came from this automation but lacks a
+verification, the merge workflow sends a bounded refresh event to a separate
+managed caller. Only that caller has `actions: write`, and its immutable reusable
+workflow can dispatch only `ci.yml`. It rebases stale same-repository Dependabot
+branches, binds the pull request number and exact base and head commits into the
+read-only Plugin CI run, and leaves conflicts for Dependabot without failing the
+completed merge. A later dependency merge is blocked when the current tip came
+from this automation but lacks a
 successful exact-commit post-merge CI record. A deny-only lookup of the current
 central inventory revokes or tightens stale pinned callers when a repository is
 disabled, unenrolled, or moved to a narrower dependency class. The synchronizer

@@ -93,12 +93,16 @@ central-inventory check can revoke or tighten an older pinned caller but can
 never expand its pinned allow policy. GitHub's native FIFO concurrency queue
 serializes every evaluation and post-merge verification per repository without
 occupying a runner or canceling an older pending run. After verification, GitHub
-rebases any remaining behind Dependabot branches so their new heads receive
-fresh Plugin CI. When a release-branch tip was merged from a Dependabot pull
-request by GitHub Actions, every later dependency merge requires its successful
-exact-commit post-merge CI record. Any head movement, missing evidence, delayed
-merge, or failed post-merge CI therefore stops the automation and is reported
-as a failure.
+sends a bounded refresh event to a separate managed workflow. That workflow is
+the only caller with `actions: write`, and it can dispatch only the managed,
+read-only `ci.yml` workflow. It rebases stale same-repository Dependabot branches
+and binds each new Plugin CI run to its exact pull request number, base commit,
+and head commit. Rebase conflicts remain with Dependabot and do not turn the
+already verified merge into a failure. When a release-branch tip was merged from
+a Dependabot pull request by GitHub Actions, every later dependency merge
+requires its successful exact-commit post-merge CI record. Any head movement,
+missing evidence, delayed merge, or failed post-merge CI therefore stops the
+automation and is reported as a failure.
 
 The initial classifier is deliberately narrower: it freezes dependency-graph
 membership, binds npm tarballs to their exact package name and version, and

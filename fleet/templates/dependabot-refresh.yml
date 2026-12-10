@@ -1,0 +1,19 @@
+# Managed by stuttter/.github fleet standards. Do not edit locally.
+name: Dependabot refresh
+
+on:
+  repository_dispatch:
+    types:
+      - dependabot-refresh
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: write
+
+jobs:
+  refresh:
+    if: >-
+      github.actor == 'github-actions[bot]' &&
+      github.event.action == 'dependabot-refresh'
+    uses: stuttter/.github/.github/workflows/wordpress-plugin-dependabot-refresh.yml@{{policy_ref}}
