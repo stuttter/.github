@@ -312,7 +312,7 @@ test('a missing centrally declared WordPress.org slug is introduced without othe
     mkdirSync(join(root, '.github'), { recursive: true });
     const existing = { $schema: 'https://example.test/plugin-standard.schema.json', ...target.manifest };
     const manifestPath = join(root, '.github/plugin-standard.json');
-    writeFileSync(manifestPath, `${JSON.stringify(existing, null, 4)}\n`);
+    writeFileSync(manifestPath, `${JSON.stringify(existing, null, 2)}\n`);
     const distinct = structuredClone(target);
     distinct.manifest.wordpress_org_slug = 'directory-plugin';
 
@@ -329,6 +329,33 @@ test('a missing centrally declared WordPress.org slug is introduced without othe
     assert.equal(manifest.wordpress_org_slug, 'directory-plugin');
   } finally {
     cleanup();
+  }
+});
+
+test('WordPress.org slug introduction rejects noncanonical manifest source', () => {
+  const existing = { $schema: 'https://example.test/plugin-standard.schema.json', ...target.manifest };
+  const canonical = `${JSON.stringify(existing, null, 2)}\n`;
+  for (const [name, source] of [
+    ['four-space-indentation', `${JSON.stringify(existing, null, 4)}\n`],
+    ['crlf-line-endings', canonical.replaceAll('\n', '\r\n')],
+    ['duplicate-key', canonical.replace('  "tested_wordpress": "7.1",', '  "tested_wordpress": "1.0",\n  "tested_wordpress": "7.1",')],
+  ]) {
+    const { root, cleanup } = fixture();
+    try {
+      mkdirSync(join(root, '.github'), { recursive: true });
+      const manifestPath = join(root, '.github/plugin-standard.json');
+      writeFileSync(manifestPath, source);
+      const distinct = structuredClone(target);
+      distinct.manifest.wordpress_org_slug = 'directory-plugin';
+
+      const result = synchronize({ root, target: distinct, policyRef, mode: 'apply' });
+      assert.equal(result.conflicts.length, 1, name);
+      assert.equal(result.conflicts[0].path, '.github/plugin-standard.json', name);
+      assert.equal(result.conflicts[0].reason, 'repository manifest differs from the portfolio inventory; reconcile it deliberately', name);
+      assert.equal(readFileSync(manifestPath, 'utf8'), source, name);
+    } finally {
+      cleanup();
+    }
   }
 });
 

@@ -30,9 +30,11 @@ update. Files beside the exact managed skill path, including repository-specific
 skills, are not changed. An existing plugin manifest is not generally
 overwritten. The synchronizer may introduce a missing, centrally declared
 `wordpress_org_slug` only when every existing manifest value already matches
-the inventory. It preserves every existing value, including `$schema`. All
-other differences require a deliberate compatibility decision in a normal pull
-request.
+the inventory and the manifest already uses the canonical two-space JSON
+serialization. This keeps the generated change to the single added field and
+preserves every existing value, including `$schema`. Noncanonical source and
+all other differences require a deliberate compatibility decision in a normal
+pull request.
 
 The tool does not execute plugin code, alter dependencies, merge, tag, release,
 or change repository settings. It removes only a retired auto-merge caller that
@@ -96,8 +98,8 @@ node scripts/sync-plugin-standards.mjs \
 Use `--mode apply` only in a disposable branch or checkout. Apply mode creates
 missing files and updates marked files. It may also add only the centrally
 declared `wordpress_org_slug` to an otherwise identical existing manifest, as
-described above. It still stops on repository-owned content or any other
-manifest disagreement.
+described above. It still stops on repository-owned content, noncanonical
+manifest source, or any other manifest disagreement.
 
 ## GitHub workflow
 
