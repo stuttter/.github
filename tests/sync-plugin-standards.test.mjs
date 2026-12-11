@@ -297,9 +297,7 @@ test('an existing manifest must be reconciled rather than overwritten', () => {
     const different = structuredClone(target.manifest);
     different.minimum_php = '8.0';
     writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify(different, null, 2)}\n`);
-    const distinct = structuredClone(target);
-    distinct.manifest.wordpress_org_slug = 'directory-plugin';
-    const result = synchronize({ root, target: distinct, policyRef, mode: 'apply' });
+    const result = synchronize({ root, target, policyRef, mode: 'apply' });
     assert.equal(result.conflicts[0].path, '.github/plugin-standard.json');
     assert.equal(JSON.parse(readFileSync(join(root, '.github/plugin-standard.json'), 'utf8')).minimum_php, '8.0');
   } finally {
@@ -311,16 +309,63 @@ test('a missing centrally declared WordPress.org slug is introduced without othe
   const { root, cleanup } = fixture();
   try {
     mkdirSync(join(root, '.github'), { recursive: true });
-    writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify(target.manifest, null, 2)}\n`);
+    const existing = { $schema: 'https://example.test/plugin-standard.schema.json', ...target.manifest };
+    const manifestPath = join(root, '.github/plugin-standard.json');
+    writeFileSync(manifestPath, `${JSON.stringify(existing, null, 4)}\n`);
     const distinct = structuredClone(target);
     distinct.manifest.wordpress_org_slug = 'directory-plugin';
+
+    const audit = synchronize({ root, target: distinct, policyRef, mode: 'audit' });
+    assert.deepEqual(audit.conflicts, []);
+    assert.ok(audit.changes.some(({ path, action }) => path === '.github/plugin-standard.json' && action === 'update'));
+    assert.equal(JSON.parse(readFileSync(manifestPath, 'utf8')).wordpress_org_slug, undefined);
 
     const result = synchronize({ root, target: distinct, policyRef, mode: 'apply' });
     assert.deepEqual(result.conflicts, []);
     assert.ok(result.changes.some(({ path, action }) => path === '.github/plugin-standard.json' && action === 'update'));
-    const manifest = JSON.parse(readFileSync(join(root, '.github/plugin-standard.json'), 'utf8'));
-    assert.equal(manifest.slug, 'example-plugin');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    for (const [key, value] of Object.entries(existing)) assert.deepEqual(manifest[key], value);
     assert.equal(manifest.wordpress_org_slug, 'directory-plugin');
+  } finally {
+    cleanup();
+  }
+});
+
+test('WordPress.org slug introduction rejects every other manifest difference', () => {
+  for (const [name, actual, desired] of [
+    ['other-field-drift', { ...target.manifest, minimum_php: '8.0' }, { ...target.manifest, wordpress_org_slug: 'directory-plugin' }],
+    ['different-override', { ...target.manifest, wordpress_org_slug: 'other-plugin' }, { ...target.manifest, wordpress_org_slug: 'directory-plugin' }],
+    ['unexpected-override', { ...target.manifest, wordpress_org_slug: 'directory-plugin' }, target.manifest],
+  ]) {
+    const { root, cleanup } = fixture();
+    try {
+      mkdirSync(join(root, '.github'), { recursive: true });
+      const manifestPath = join(root, '.github/plugin-standard.json');
+      const source = `${JSON.stringify(actual, null, 2)}\n`;
+      writeFileSync(manifestPath, source);
+      const desiredTarget = { ...target, manifest: desired };
+      const result = synchronize({ root, target: desiredTarget, policyRef, mode: 'apply' });
+      assert.equal(result.conflicts[0].path, '.github/plugin-standard.json', name);
+      assert.equal(readFileSync(manifestPath, 'utf8'), source, name);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('another managed-path conflict holds back a valid WordPress.org slug introduction', () => {
+  const { root, cleanup } = fixture();
+  try {
+    mkdirSync(join(root, '.github/workflows'), { recursive: true });
+    const manifestPath = join(root, '.github/plugin-standard.json');
+    writeFileSync(manifestPath, `${JSON.stringify(target.manifest, null, 2)}\n`);
+    writeFileSync(join(root, '.github/workflows/ci.yml'), '# Repository-owned workflow.\n');
+    const distinct = structuredClone(target);
+    distinct.manifest.wordpress_org_slug = 'directory-plugin';
+
+    const result = synchronize({ root, target: distinct, policyRef, mode: 'apply' });
+    assert.ok(result.conflicts.some(({ path }) => path === '.github/workflows/ci.yml'));
+    assert.equal(JSON.parse(readFileSync(manifestPath, 'utf8')).wordpress_org_slug, undefined);
   } finally {
     cleanup();
   }

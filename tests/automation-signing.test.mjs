@@ -166,5 +166,6 @@ test('fleet pull requests identify the immutable privileged-workflow source', ()
   assert.match(fleetWorkflow, /POLICY_REF: \$\{\{ steps\.synchronize\.outputs\.policy_ref \}\}/u);
   assert.match(fleetWorkflow, /Trusted workflow source: \[stuttter\/\.github@\$\{POLICY_REF\}\]\(https:\/\/github\.com\/stuttter\/\.github\/commit\/\$\{POLICY_REF\}\)/u);
   assert.match(fleetWorkflow, /references WordPress\.org credentials only from its protected-environment-gated publish job/u);
+  assert.match(fleetWorkflow, /only permitted manifest migration is introducing a missing centrally declared WordPress\.org slug after every existing value matches inventory/u);
   assert.match(fleetWorkflow, /--body "\$\{body\}"/u);
 });

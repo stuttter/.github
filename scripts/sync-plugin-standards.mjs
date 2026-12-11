@@ -164,12 +164,19 @@ function comparableManifest(manifest) {
   return Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== '$schema').sort(([left], [right]) => left.localeCompare(right)));
 }
 
-function isWordPressOrgSlugIntroduction(actual, expected) {
+function manifestWithWordPressOrgSlugIntroduction(actual, expected) {
   const actualComparable = comparableManifest(actual);
   const expectedComparable = comparableManifest(expected);
-  if (!('wordpress_org_slug' in expectedComparable) || 'wordpress_org_slug' in actualComparable) return false;
+  if (!('wordpress_org_slug' in expectedComparable) || 'wordpress_org_slug' in actualComparable) return null;
   const { wordpress_org_slug: _wordpressOrgSlug, ...expectedWithoutWordPressOrgSlug } = expectedComparable;
-  return JSON.stringify(actualComparable) === JSON.stringify(expectedWithoutWordPressOrgSlug);
+  if (JSON.stringify(actualComparable) !== JSON.stringify(expectedWithoutWordPressOrgSlug)) return null;
+
+  const introduced = {};
+  for (const [key, value] of Object.entries(actual)) {
+    introduced[key] = value;
+    if (key === 'slug') introduced.wordpress_org_slug = expected.wordpress_org_slug;
+  }
+  return introduced;
 }
 
 function safeManagedPath(root, relativePath) {
@@ -294,9 +301,10 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
       if (errors.length) {
         conflicts.push({ path: relativePath, reason: errors.join(' ') });
       } else if (JSON.stringify(comparableManifest(actual)) !== JSON.stringify(comparableManifest(target.manifest))) {
-        if (isWordPressOrgSlugIntroduction(actual, target.manifest)) {
+        const introduced = manifestWithWordPressOrgSlugIntroduction(actual, target.manifest);
+        if (introduced) {
           changes.push({ path: relativePath, action: 'update' });
-          writes.push({ relativePath, desired });
+          writes.push({ relativePath, desired: `${JSON.stringify(introduced, null, 2)}\n` });
         } else {
           conflicts.push({ path: relativePath, reason: 'repository manifest differs from the portfolio inventory; reconcile it deliberately' });
         }

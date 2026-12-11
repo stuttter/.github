@@ -14,7 +14,8 @@ ownership without turning owner discovery into enrollment.
 
 The synchronizer manages only these paths:
 
-- `.github/plugin-standard.json` when it does not exist;
+- `.github/plugin-standard.json` when it does not exist, plus the narrow
+  introduction described below;
 - `.github/skills/code-review/SKILL.md` for enabled repositories;
 - `.github/workflows/ci.yml`;
 - `.github/workflows/dependabot-automerge.yml`;
@@ -26,9 +27,12 @@ the same marker as a comment inside its YAML frontmatter so GitHub Copilot can
 parse the required skill metadata. An existing managed-path file without its
 expected marker is repository-owned and produces a conflict instead of an
 update. Files beside the exact managed skill path, including repository-specific
-skills, are not changed. An existing plugin manifest is never overwritten. It
-is validated and compared with the inventory; differences require a deliberate
-compatibility decision in a normal pull request.
+skills, are not changed. An existing plugin manifest is not generally
+overwritten. The synchronizer may introduce a missing, centrally declared
+`wordpress_org_slug` only when every existing manifest value already matches
+the inventory. It preserves every existing value, including `$schema`. All
+other differences require a deliberate compatibility decision in a normal pull
+request.
 
 The tool does not execute plugin code, alter dependencies, merge, tag, release,
 or change repository settings. It removes only a retired auto-merge caller that

@@ -298,7 +298,7 @@ jobs:
           fi
 
           printf -v body '%s\n\n%s\n\n%s\n\n%s' \
-            'Adds or updates only files explicitly owned by the Stuttter fleet standard. Repository-owned files are never overwritten.' \
+            'Adds or updates only files explicitly owned by the Stuttter fleet standard. Existing manifest values are preserved; the only permitted manifest migration is introducing a missing centrally declared WordPress.org slug after every existing value matches inventory.' \
             "Trusted workflow source: [stuttter/.github@${POLICY_REF}](https://github.com/stuttter/.github/commit/${POLICY_REF})." \
             'The reusable release workflow references WordPress.org credentials only from its protected-environment-gated publish job.' \
             'Review and full CI are required before merge.'
