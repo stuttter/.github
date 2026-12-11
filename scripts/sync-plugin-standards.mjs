@@ -73,6 +73,7 @@ export function loadInventory(path) {
   if (!Array.isArray(inventory.repositories)) errors.push('Inventory repositories must be an array.');
 
   const seen = new Set();
+  const wordpressOrgSlugs = new Map();
   for (const [index, item] of (inventory.repositories || []).entries()) {
     const context = `repositories[${index}]`;
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -105,6 +106,14 @@ export function loadInventory(path) {
       errors.push(`${context} managed_paths is invalid.`);
     }
     if (item.managed_paths?.includes('release') && item.manifest?.wordpress_org !== true) errors.push(`${context} cannot manage a WordPress.org release caller when wordpress_org is false.`);
+    if (item.manifest?.wordpress_org === true) {
+      const wordpressOrgSlug = item.manifest.wordpress_org_slug ?? item.manifest.slug;
+      if (typeof wordpressOrgSlug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(wordpressOrgSlug)) {
+        const existingRepository = wordpressOrgSlugs.get(wordpressOrgSlug);
+        if (existingRepository) errors.push(`${context}.manifest effective WordPress.org slug ${wordpressOrgSlug} duplicates ${existingRepository}.`);
+        else wordpressOrgSlugs.set(wordpressOrgSlug, item.repository);
+      }
+    }
     if ('dependency_policy' in item) {
       const policy = item.dependency_policy;
       const allowed = new Set(['auto_merge', 'allow_minor', 'sync_pnpm_lock']);

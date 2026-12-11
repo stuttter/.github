@@ -112,6 +112,7 @@ test('runtime inventory policy rejects a WordPress.org slug override for non-Wor
   const invalid = structuredClone(portfolio);
   const target = invalid.repositories.find(({ repository }) => repository === 'stuttter/ludicrousdb');
   target.manifest.wordpress_org_slug = 'ludicrousdb';
+  assert.match(validate(invalid, portfolioSchema).join('\n'), /wordpress_org must equal true/u);
   const directory = mkdtempSync(join(tmpdir(), 'portfolio-schema-'));
   const path = join(directory, 'plugins.json');
   try {

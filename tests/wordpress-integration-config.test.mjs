@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { createWordPressIntegrationConfig } from '../scripts/configure-wordpress-integration.mjs';
 
-function fixture({ wordpressOrgSlug } = {}) {
+function fixture({ wordpressOrg = true, wordpressOrgSlug } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'wordpress-integration-'));
   const pluginDirectory = join(root, 'build', wordpressOrgSlug ?? 'example-plugin');
   mkdirSync(join(root, '.github'), { recursive: true });
@@ -14,7 +14,7 @@ function fixture({ wordpressOrgSlug } = {}) {
   mkdirSync(pluginDirectory, { recursive: true });
   writeFileSync(join(root, '.github', 'plugin-standard.json'), `${JSON.stringify({
     slug: 'example-plugin',
-    ...(wordpressOrgSlug ? { wordpress_org_slug: wordpressOrgSlug, wordpress_org: true } : {}),
+    ...(wordpressOrgSlug ? { wordpress_org_slug: wordpressOrgSlug, wordpress_org: wordpressOrg } : {}),
   })}\n`);
   writeFileSync(join(root, 'tests', 'integration', 'smoke.php'), '<?php\n');
   return {
@@ -63,6 +63,45 @@ test('integration uses a distinct WordPress.org slug for the built directory', (
 
     assert.equal(result.slug, 'directory-plugin');
     assert.deepEqual(result.config.plugins, [realpathSync(value.pluginDirectory)]);
+  } finally {
+    value.cleanup();
+  }
+});
+
+test('integration rejects invalid and inapplicable WordPress.org slug overrides', () => {
+  for (const [options, pattern] of [
+    [{ wordpressOrgSlug: 'Invalid Slug' }, /invalid wordpress_org_slug/u],
+    [{ wordpressOrg: false, wordpressOrgSlug: 'directory-plugin' }, /requires wordpress_org/u],
+  ]) {
+    const value = fixture(options);
+    try {
+      assert.throws(() => createWordPressIntegrationConfig({
+        repositoryRoot: value.root,
+        pluginDirectory: value.pluginDirectory,
+        target: 'stable',
+        wordpress: 'latest',
+        php: '8.4',
+        topology: 'single-site',
+      }), pattern);
+    } finally {
+      value.cleanup();
+    }
+  }
+});
+
+test('integration rejects a build directory named after the project slug when an override exists', () => {
+  const value = fixture({ wordpressOrgSlug: 'directory-plugin' });
+  const projectSlugDirectory = join(value.root, 'build', 'example-plugin');
+  mkdirSync(projectSlugDirectory);
+  try {
+    assert.throws(() => createWordPressIntegrationConfig({
+      repositoryRoot: value.root,
+      pluginDirectory: projectSlugDirectory,
+      target: 'stable',
+      wordpress: 'latest',
+      php: '8.4',
+      topology: 'single-site',
+    }), /effective WordPress\.org slug/u);
   } finally {
     value.cleanup();
   }

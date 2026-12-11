@@ -318,6 +318,12 @@ test('manifest and inventory validation reject unknown or duplicate policy', () 
     assert.throws(() => loadInventory(path), /duplicates stuttter\/example-plugin/);
     writeFileSync(path, JSON.stringify({ repositories: [target, { ...target, repository: 'STUTTTER/EXAMPLE-PLUGIN' }] }));
     assert.throws(() => loadInventory(path), /duplicates STUTTTER\/EXAMPLE-PLUGIN/);
+    const duplicateWordPressOrgSlug = structuredClone(target);
+    duplicateWordPressOrgSlug.repository = 'stuttter/another-plugin';
+    duplicateWordPressOrgSlug.manifest.slug = 'another-plugin';
+    duplicateWordPressOrgSlug.manifest.wordpress_org_slug = target.manifest.slug;
+    writeFileSync(path, JSON.stringify({ repositories: [target, duplicateWordPressOrgSlug] }));
+    assert.throws(() => loadInventory(path), /effective WordPress\.org slug example-plugin duplicates stuttter\/example-plugin/u);
     writeFileSync(path, JSON.stringify({ $schema: 42, repositories: [target] }));
     assert.throws(() => loadInventory(path), /Inventory \$schema must be a URI reference/);
 

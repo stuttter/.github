@@ -11,13 +11,14 @@ const workflow = readFileSync(new URL('../.github/workflows/wordpress-plugin-rel
 const builderUrl = new URL('../scripts/build-plugin.sh', import.meta.url);
 const builderPath = fileURLToPath(builderUrl);
 const builder = readFileSync(builderUrl, 'utf8');
+const preparerPath = fileURLToPath(new URL('../scripts/prepare-plugin-build.sh', import.meta.url));
 
 function archiveFixture({ phpcsBaseline = false, phpcsConfig = false, symlink = false, wordpressOrgSlug } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'plugin-archive-'));
   mkdirSync(join(root, '.github'), { recursive: true });
   writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify({
     slug: 'fixture-plugin',
-    ...(wordpressOrgSlug ? { wordpress_org_slug: wordpressOrgSlug } : {}),
+    ...(wordpressOrgSlug ? { wordpress_org_slug: wordpressOrgSlug, wordpress_org: true } : {}),
     main_file: 'fixture-plugin.php',
   })}\n`);
   writeFileSync(join(root, '.gitattributes'), '.github export-ignore\n');
@@ -160,6 +161,19 @@ test('production archive builder uses the effective WordPress.org slug', () => {
     assert.equal(existsSync(archive), true);
     const entries = execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim().split('\n');
     assert.ok(entries.every((entry) => entry.startsWith('directory-plugin/')));
+  } finally {
+    cleanup();
+  }
+});
+
+test('integration build preparation extracts the effective WordPress.org slug', () => {
+  const { root, cleanup } = archiveFixture({ wordpressOrgSlug: 'directory-plugin' });
+  const output = join(root, 'output');
+  try {
+    const result = spawnSync('bash', [preparerPath, root, output], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), join(output, 'extracted', 'directory-plugin'));
+    assert.equal(existsSync(join(output, 'directory-plugin-1.0.0.zip')), true);
   } finally {
     cleanup();
   }
