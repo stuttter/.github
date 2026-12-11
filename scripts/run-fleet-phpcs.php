@@ -104,10 +104,13 @@ function fleet_phpcs_policy(string $standardRoot, string $repository): array {
 	}
 
 	$manifest = $matches[0]['manifest'] ?? array();
-	$slug = $manifest['slug'] ?? '';
+	$slug = $manifest['wordpress_org_slug'] ?? $manifest['slug'] ?? '';
 	$minimumPhp = $manifest['minimum_php'] ?? '';
 	$minimumWordPress = $manifest['minimum_wordpress'] ?? '';
 
+	if (array_key_exists('wordpress_org_slug', $manifest) && true !== ($manifest['wordpress_org'] ?? null)) {
+		throw new RuntimeException('The portfolio WordPress.org slug override is inapplicable.');
+	}
 	if (! is_string($slug) || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $slug) !== 1) {
 		throw new RuntimeException('The portfolio text domain is unsafe.');
 	}

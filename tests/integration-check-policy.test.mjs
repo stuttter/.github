@@ -225,6 +225,7 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
     sha256: 'a251e11c31c3396bd40b00aea881b327cdad1222250d8289acefa70639a8080f',
   });
   assert.equal(userPreferences.manifest.slug, 'wp-user-preferences');
+  assert.equal(userPreferences.manifest.wordpress_org_slug, 'user-preferences');
   assert.equal(userPreferences.manifest.main_file, 'wp-user-preferences.php');
   assert.equal(userPreferences.manifest.risk, 'standard');
   assert.equal(userPreferences.manifest.multisite, true);

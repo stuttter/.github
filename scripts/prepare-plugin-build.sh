@@ -22,7 +22,7 @@ if [[ ! -f "${manifest_path}" || -L "${manifest_path}" ]]; then
 	exit 1
 fi
 
-slug="$(php -r '$manifest=json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR); echo $manifest["slug"] ?? "";' "${manifest_path}")"
+slug="$(php -r '$manifest=json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR); echo $manifest["wordpress_org_slug"] ?? $manifest["slug"] ?? "";' "${manifest_path}")"
 if [[ ! "${slug}" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
 	echo 'Plugin manifest contains an invalid slug.' >&2
 	exit 1

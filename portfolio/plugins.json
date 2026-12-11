@@ -389,6 +389,7 @@
       },
       "manifest": {
         "slug": "wp-user-preferences",
+        "wordpress_org_slug": "user-preferences",
         "main_file": "wp-user-preferences.php",
         "risk": "standard",
         "minimum_php": "7.4",

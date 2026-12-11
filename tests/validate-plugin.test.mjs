@@ -8,25 +8,27 @@ import test from 'node:test';
 
 const validator = fileURLToPath(new URL('../scripts/validate-plugin.php', import.meta.url));
 
-function fixture(shortDescription, { emptyOptionalHeader = false, emptyStableTag = false, headersAfterDescription = false, omitDescriptionHeading = false, trailingHeader = false } = {}) {
+function fixture(shortDescription, { emptyOptionalHeader = false, emptyStableTag = false, headersAfterDescription = false, omitDescriptionHeading = false, textDomain = 'example-plugin', trailingHeader = false, wordpressOrg = true, wordpressOrgSlug } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'plugin-metadata-'));
   mkdirSync(join(root, '.github'));
-  writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify({
+  const manifest = {
     slug: 'example-plugin',
     main_file: 'example-plugin.php',
     risk: 'standard',
     minimum_php: '7.4',
     minimum_wordpress: '6.4',
     tested_wordpress: '7.1',
-    wordpress_org: true,
+    wordpress_org: wordpressOrg,
     multisite: false,
-  })}\n`);
+  };
+  if (undefined !== wordpressOrgSlug) manifest.wordpress_org_slug = wordpressOrgSlug;
+  writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify(manifest)}\n`);
   writeFileSync(join(root, 'example-plugin.php'), `<?php
 /*
  * Plugin Name: Example Plugin
  * Version: 1.0.0
  * Requires PHP: 7.4
- * Text Domain: example-plugin
+ * Text Domain: ${textDomain}
  */
 `);
   const shortDescriptionBlock = null === shortDescription ? '' : `\n${shortDescription}\n${trailingHeader ? 'License: GPLv2 or later\n' : ''}`;
@@ -69,6 +71,35 @@ test('accepts plain-text WordPress.org short descriptions', () => {
       const result = validate(root);
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /Plugin metadata is consistent/u);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('accepts a distinct WordPress.org slug as the text domain', () => {
+  const { root, cleanup } = fixture('A concise description.', {
+    textDomain: 'directory-plugin',
+    wordpressOrgSlug: 'directory-plugin',
+  });
+  try {
+    const result = validate(root);
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    cleanup();
+  }
+});
+
+test('rejects an invalid or inapplicable WordPress.org slug override', () => {
+  for (const [wordpressOrgSlug, wordpressOrg, pattern] of [
+    ['Invalid Slug', true, /wordpress_org_slug is invalid/u],
+    ['directory-plugin', false, /wordpress_org_slug requires wordpress_org/u],
+  ]) {
+    const { root, cleanup } = fixture('A concise description.', { wordpressOrg, wordpressOrgSlug });
+    try {
+      const result = validate(root);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, pattern);
     } finally {
       cleanup();
     }

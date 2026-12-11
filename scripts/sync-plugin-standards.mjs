@@ -23,7 +23,7 @@ function isUriReference(value) {
 
 export function validateManifest(manifest, context = 'manifest') {
   const required = ['slug', 'main_file', 'risk', 'minimum_php', 'minimum_wordpress', 'tested_wordpress', 'wordpress_org', 'multisite'];
-  const optional = ['$schema', 'release_branch', 'php_matrix'];
+  const optional = ['$schema', 'wordpress_org_slug', 'release_branch', 'php_matrix'];
   const errors = [];
 
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
@@ -37,6 +37,7 @@ export function validateManifest(manifest, context = 'manifest') {
     if (![...required, ...optional].includes(key)) errors.push(`${context} has unsupported key ${key}.`);
   }
   if (typeof manifest.slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(manifest.slug)) errors.push(`${context} slug is invalid.`);
+  if ('wordpress_org_slug' in manifest && (typeof manifest.wordpress_org_slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(manifest.wordpress_org_slug))) errors.push(`${context} wordpress_org_slug is invalid.`);
   if ('$schema' in manifest && !isUriReference(manifest.$schema)) errors.push(`${context} $schema must be a URI reference.`);
   if (typeof manifest.main_file !== 'string' || !/^[^/]+\.php$/.test(manifest.main_file)) errors.push(`${context} main_file is invalid.`);
   if (!['standard', 'elevated', 'critical'].includes(manifest.risk)) errors.push(`${context} risk is invalid.`);
@@ -46,6 +47,7 @@ export function validateManifest(manifest, context = 'manifest') {
   for (const key of ['wordpress_org', 'multisite']) {
     if (typeof manifest[key] !== 'boolean') errors.push(`${context} ${key} must be boolean.`);
   }
+  if ('wordpress_org_slug' in manifest && manifest.wordpress_org !== true) errors.push(`${context} wordpress_org_slug requires wordpress_org.`);
   if ('release_branch' in manifest && (typeof manifest.release_branch !== 'string' || !/^[A-Za-z0-9._/-]+$/.test(manifest.release_branch))) errors.push(`${context} release_branch is invalid.`);
   if ('php_matrix' in manifest) {
     if (!Array.isArray(manifest.php_matrix) || manifest.php_matrix.length === 0 || new Set(manifest.php_matrix).size !== manifest.php_matrix.length || manifest.php_matrix.some((version) => typeof version !== 'string' || !/^\d+\.\d+$/.test(version))) {
@@ -71,6 +73,7 @@ export function loadInventory(path) {
   if (!Array.isArray(inventory.repositories)) errors.push('Inventory repositories must be an array.');
 
   const seen = new Set();
+  const wordpressOrgSlugs = new Map();
   for (const [index, item] of (inventory.repositories || []).entries()) {
     const context = `repositories[${index}]`;
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -103,6 +106,14 @@ export function loadInventory(path) {
       errors.push(`${context} managed_paths is invalid.`);
     }
     if (item.managed_paths?.includes('release') && item.manifest?.wordpress_org !== true) errors.push(`${context} cannot manage a WordPress.org release caller when wordpress_org is false.`);
+    if (item.manifest?.wordpress_org === true) {
+      const wordpressOrgSlug = item.manifest.wordpress_org_slug ?? item.manifest.slug;
+      if (typeof wordpressOrgSlug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(wordpressOrgSlug)) {
+        const existingRepository = wordpressOrgSlugs.get(wordpressOrgSlug);
+        if (existingRepository) errors.push(`${context}.manifest effective WordPress.org slug ${wordpressOrgSlug} duplicates ${existingRepository}.`);
+        else wordpressOrgSlugs.set(wordpressOrgSlug, item.repository);
+      }
+    }
     if ('dependency_policy' in item) {
       const policy = item.dependency_policy;
       const allowed = new Set(['auto_merge', 'allow_minor', 'sync_pnpm_lock']);

@@ -134,6 +134,52 @@ test('fleet PHPCS derives compatibility values only from one enabled inventory e
   });
 });
 
+test('fleet PHPCS uses a distinct WordPress.org slug as the text domain', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'fleet-phpcs-policy-'));
+  mkdirSync(join(root, 'portfolio'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  writeFileSync(join(root, 'portfolio', 'plugins.json'), `${JSON.stringify({ repositories: [{
+    repository: 'stuttter/example',
+    enabled: true,
+    manifest: {
+      slug: 'example',
+      wordpress_org_slug: 'directory-plugin',
+      wordpress_org: true,
+      minimum_php: '7.4',
+      minimum_wordpress: '6.4',
+    },
+  }] })}\n`);
+
+  const result = php(`echo json_encode(fleet_phpcs_policy(${JSON.stringify(root)}, 'stuttter/example'));`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    slug: 'directory-plugin',
+    minimum_php: '7.4',
+    minimum_wordpress: '6.4',
+  });
+});
+
+test('fleet PHPCS rejects a WordPress.org slug override for an inapplicable target', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'fleet-phpcs-policy-'));
+  mkdirSync(join(root, 'portfolio'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  writeFileSync(join(root, 'portfolio', 'plugins.json'), `${JSON.stringify({ repositories: [{
+    repository: 'stuttter/example',
+    enabled: true,
+    manifest: {
+      slug: 'example',
+      wordpress_org_slug: 'directory-plugin',
+      wordpress_org: false,
+      minimum_php: '7.4',
+      minimum_wordpress: '6.4',
+    },
+  }] })}\n`);
+
+  const result = php(`fleet_phpcs_policy(${JSON.stringify(root)}, 'stuttter/example');`);
+  assert.equal(result.status, 255);
+  assert.match(result.stderr, /slug override is inapplicable/u);
+});
+
 test('fleet PHPCS rejects repository-controlled compatibility values', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'fleet-phpcs-policy-'));
   mkdirSync(join(root, 'portfolio'));

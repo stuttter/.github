@@ -60,6 +60,14 @@ if (! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', (string) $manifest['slug'])) {
 	$errors[] = 'Manifest slug is invalid.';
 }
 
+$wordpress_org_slug = $manifest['wordpress_org_slug'] ?? $manifest['slug'];
+if (! preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', (string) $wordpress_org_slug)) {
+	$errors[] = 'Manifest wordpress_org_slug is invalid.';
+}
+if (array_key_exists('wordpress_org_slug', $manifest) && true !== $manifest['wordpress_org']) {
+	$errors[] = 'Manifest wordpress_org_slug requires wordpress_org.';
+}
+
 if (basename((string) $manifest['main_file']) !== $manifest['main_file']) {
 	$errors[] = 'Manifest main_file must be a root-level PHP filename.';
 }
@@ -92,8 +100,8 @@ if (! is_file($plugin_path)) {
 		$errors[] = "Requires PHP ({$headers['Requires PHP']}) does not match manifest minimum_php ({$manifest['minimum_php']}).";
 	}
 
-	if ($headers['Text Domain'] && $headers['Text Domain'] !== $manifest['slug']) {
-		$errors[] = "Text Domain ({$headers['Text Domain']}) does not match slug ({$manifest['slug']}).";
+	if ($headers['Text Domain'] && $headers['Text Domain'] !== $wordpress_org_slug) {
+		$errors[] = "Text Domain ({$headers['Text Domain']}) does not match the effective WordPress.org slug ({$wordpress_org_slug}).";
 	}
 
 	if ($expected_version && $headers['Version'] !== $expected_version) {
