@@ -308,6 +308,9 @@ test('an existing manifest must be reconciled rather than overwritten', () => {
 test('manifest and inventory validation reject unknown or duplicate policy', () => {
   assert.match(validateManifest({ ...target.manifest, surprise: true }).join('\n'), /unsupported key surprise/);
   assert.match(validateManifest({ ...target.manifest, $schema: 42 }).join('\n'), /\$schema must be a URI reference/);
+  assert.deepEqual(validateManifest({ ...target.manifest, wordpress_org_slug: 'directory-plugin' }), []);
+  assert.match(validateManifest({ ...target.manifest, wordpress_org_slug: 'Invalid Slug' }).join('\n'), /wordpress_org_slug is invalid/);
+  assert.match(validateManifest({ ...target.manifest, wordpress_org: false, wordpress_org_slug: 'directory-plugin' }).join('\n'), /wordpress_org_slug requires wordpress_org/);
   const { root, cleanup } = fixture();
   try {
     const path = join(root, 'inventory.json');
@@ -513,6 +516,20 @@ test('manifest comparison ignores property order and an optional schema URI', ()
     writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify(reordered, null, 2)}\n`);
     const result = synchronize({ root, target, policyRef, mode: 'apply' });
     assert.equal(result.conflicts.length, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('managed manifests preserve a distinct WordPress.org slug', () => {
+  const { root, cleanup } = fixture();
+  try {
+    const distinct = structuredClone(target);
+    distinct.manifest.wordpress_org_slug = 'directory-plugin';
+    synchronize({ root, target: distinct, policyRef, mode: 'apply' });
+    const manifest = JSON.parse(readFileSync(join(root, '.github/plugin-standard.json'), 'utf8'));
+    assert.equal(manifest.slug, 'example-plugin');
+    assert.equal(manifest.wordpress_org_slug, 'directory-plugin');
   } finally {
     cleanup();
   }

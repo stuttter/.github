@@ -16,7 +16,7 @@ if [[ ! -f "${manifest_path}" ]]; then
 	exit 1
 fi
 
-slug="$(php -r '$m=json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR); echo $m["slug"];' "${manifest_path}")"
+slug="$(php -r '$m=json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR); echo $m["wordpress_org_slug"] ?? $m["slug"];' "${manifest_path}")"
 version="$(php -r '$m=json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR); $s=file_get_contents($argv[2] . "/" . $m["main_file"]); preg_match("/^[ \\t*#@]*Version:\\s*(.+)$/mi", $s, $v); echo trim($v[1] ?? "");' "${manifest_path}" "${repository_path}")"
 
 if [[ -z "${version}" ]]; then

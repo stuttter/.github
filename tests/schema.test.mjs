@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { loadInventory } from '../scripts/sync-plugin-standards.mjs';
@@ -91,6 +92,9 @@ test('portfolio schema rejects root policy drift and invalid referenced manifest
   const invalid = structuredClone(portfolio);
   invalid.repositories[0].manifest.slug = 'Invalid Slug';
   assert.match(validate(invalid, portfolioSchema).join('\n'), /slug does not match/);
+  const invalidWordPressOrgSlug = structuredClone(portfolio);
+  invalidWordPressOrgSlug.repositories[0].manifest.wordpress_org_slug = 'Invalid Slug';
+  assert.match(validate(invalidWordPressOrgSlug, portfolioSchema).join('\n'), /wordpress_org_slug does not match/);
   const invalidRelease = structuredClone(portfolio);
   invalidRelease.repositories[0].managed_paths = ['release'];
   invalidRelease.repositories[0].manifest.wordpress_org = false;
@@ -102,6 +106,20 @@ test('portfolio schema accepts non-release managed paths for non-WordPress.org r
   valid.repositories[0].managed_paths = ['ci'];
   valid.repositories[0].manifest.wordpress_org = false;
   assert.deepEqual(validate(valid, portfolioSchema), []);
+});
+
+test('runtime inventory policy rejects a WordPress.org slug override for non-WordPress.org targets', () => {
+  const invalid = structuredClone(portfolio);
+  const target = invalid.repositories.find(({ repository }) => repository === 'stuttter/ludicrousdb');
+  target.manifest.wordpress_org_slug = 'ludicrousdb';
+  const directory = mkdtempSync(join(tmpdir(), 'portfolio-schema-'));
+  const path = join(directory, 'plugins.json');
+  try {
+    writeFileSync(path, JSON.stringify(invalid));
+    assert.throws(() => loadInventory(path), /wordpress_org_slug requires wordpress_org/u);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
 });
 
 test('portfolio schema keeps executable project checks centrally bounded', () => {

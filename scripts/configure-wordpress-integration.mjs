@@ -61,14 +61,21 @@ export function createWordPressIntegrationConfig(options) {
   if (typeof manifest.slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(manifest.slug)) {
     throw new Error('Plugin manifest contains an invalid slug.');
   }
+  const wordpressOrgSlug = manifest.wordpress_org_slug ?? manifest.slug;
+  if (typeof wordpressOrgSlug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(wordpressOrgSlug)) {
+    throw new Error('Plugin manifest contains an invalid wordpress_org_slug.');
+  }
+  if ('wordpress_org_slug' in manifest && manifest.wordpress_org !== true) {
+    throw new Error('Plugin manifest wordpress_org_slug requires wordpress_org.');
+  }
 
   const pluginStatus = lstatSync(options.pluginDirectory);
   if (!pluginStatus.isDirectory() || pluginStatus.isSymbolicLink()) {
     throw new Error('Built plugin directory is invalid.');
   }
   const pluginDirectory = realpathSync(options.pluginDirectory);
-  if (basename(pluginDirectory) !== manifest.slug) {
-    throw new Error('Built plugin directory does not match the manifest slug.');
+  if (basename(pluginDirectory) !== wordpressOrgSlug) {
+    throw new Error('Built plugin directory does not match the effective WordPress.org slug.');
   }
 
   const core = options.target === 'oldest'
@@ -78,7 +85,7 @@ export function createWordPressIntegrationConfig(options) {
       : null;
 
   return {
-    slug: manifest.slug,
+    slug: wordpressOrgSlug,
     config: {
       autoPort: true,
       core,

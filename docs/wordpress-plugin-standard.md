@@ -57,6 +57,14 @@ compatibility policy before the inventory can accept it. Revisit the baseline
 at least annually, or earlier when dependencies, WordPress APIs, or security
 maintenance justify it.
 
+The manifest `slug` identifies the project and remains stable when a repository
+uses a different WordPress.org directory slug. A WordPress.org plugin may set
+the optional `wordpress_org_slug` field for that directory identity. When the
+field is absent, the effective WordPress.org slug defaults to `slug`. The
+effective WordPress.org slug controls the text domain, production archive root
+and filename, integration activation path, Subversion target, and public ZIP.
+The override is invalid when `wordpress_org` is false.
+
 Post Type Switcher is the first explicit ownership exception. It remains in the
 `JJJ` account, supports WordPress 6.6 and PHP 8.0 or newer, and receives the same
 immutable CI, dependency, artifact, and release policy as the Stuttter

@@ -12,10 +12,14 @@ const builderUrl = new URL('../scripts/build-plugin.sh', import.meta.url);
 const builderPath = fileURLToPath(builderUrl);
 const builder = readFileSync(builderUrl, 'utf8');
 
-function archiveFixture({ phpcsBaseline = false, phpcsConfig = false, symlink = false } = {}) {
+function archiveFixture({ phpcsBaseline = false, phpcsConfig = false, symlink = false, wordpressOrgSlug } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'plugin-archive-'));
   mkdirSync(join(root, '.github'), { recursive: true });
-  writeFileSync(join(root, '.github/plugin-standard.json'), '{"slug":"fixture-plugin","main_file":"fixture-plugin.php"}\n');
+  writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify({
+    slug: 'fixture-plugin',
+    ...(wordpressOrgSlug ? { wordpress_org_slug: wordpressOrgSlug } : {}),
+    main_file: 'fixture-plugin.php',
+  })}\n`);
   writeFileSync(join(root, '.gitattributes'), '.github export-ignore\n');
   writeFileSync(join(root, 'fixture-plugin.php'), '<?php\n/*\n * Version: 1.0.0\n */\n');
   writeFileSync(join(root, 'target.txt'), 'target\n');
@@ -146,6 +150,21 @@ test('production archive builder emits deterministic bytes and expected entries'
   }
 });
 
+test('production archive builder uses the effective WordPress.org slug', () => {
+  const { root, cleanup } = archiveFixture({ wordpressOrgSlug: 'directory-plugin' });
+  const output = join(root, 'output');
+  try {
+    const result = runBuilder(root, output, 'UTC', '022');
+    assert.equal(result.status, 0, result.stderr);
+    const archive = join(output, 'directory-plugin-1.0.0.zip');
+    assert.equal(existsSync(archive), true);
+    const entries = execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' }).trim().split('\n');
+    assert.ok(entries.every((entry) => entry.startsWith('directory-plugin/')));
+  } finally {
+    cleanup();
+  }
+});
+
 test('release authorization hard-codes its protected environment and binds its branch', () => {
   assert.match(workflow, /^    environment: wordpress\.org$/m);
   assert.doesNotMatch(workflow, /\$\{\{ inputs\.environment \}\}/);
@@ -164,6 +183,14 @@ test('release inputs enforce canonical SemVer and WordPress.org eligibility', ()
   assert.equal((workflow.match(/test "\$\{actual_wordpress_org\}" = 'true'/g) || []).length, 3);
   assert.equal((workflow.match(/test "\$\{actual_minimum_php\}" = "\$\{expected_minimum_php\}"/g) || []).length, 3);
   assert.equal((workflow.match(/test "\$\{actual_minimum_wordpress\}" = "\$\{expected_minimum_wordpress\}"/g) || []).length, 3);
+});
+
+test('release binding keeps project and WordPress.org slugs distinct', () => {
+  assert.equal((workflow.match(/\.manifest\.wordpress_org_slug \/\/ \.manifest\.slug/g) || []).length, 3);
+  assert.equal((workflow.match(/\.wordpress_org_slug \/\/ \.slug/g) || []).length, 3);
+  assert.equal((workflow.match(/test "\$\{actual_slug\}" = "\$\{expected_slug\}"/g) || []).length, 3);
+  assert.equal((workflow.match(/test "\$\{actual_wordpress_org_slug\}" = "\$\{expected_wordpress_org_slug\}"/g) || []).length, 3);
+  assert.match(workflow, /test "\$\{PLUGIN_SLUG\}" = "\$\{expected_wordpress_org_slug\}"/u);
 });
 
 test('WordPress.org credentials use an explicit required reusable-workflow interface', () => {
