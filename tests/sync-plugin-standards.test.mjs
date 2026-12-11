@@ -295,11 +295,106 @@ test('an existing manifest must be reconciled rather than overwritten', () => {
   try {
     mkdirSync(join(root, '.github'), { recursive: true });
     const different = structuredClone(target.manifest);
-    different.minimum_php = '8.0';
+    different.tested_wordpress = '7.0';
     writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify(different, null, 2)}\n`);
     const result = synchronize({ root, target, policyRef, mode: 'apply' });
     assert.equal(result.conflicts[0].path, '.github/plugin-standard.json');
-    assert.equal(JSON.parse(readFileSync(join(root, '.github/plugin-standard.json'), 'utf8')).minimum_php, '8.0');
+    assert.equal(result.conflicts[0].reason, 'repository manifest differs from the portfolio inventory; reconcile it deliberately');
+    assert.equal(JSON.parse(readFileSync(join(root, '.github/plugin-standard.json'), 'utf8')).tested_wordpress, '7.0');
+  } finally {
+    cleanup();
+  }
+});
+
+test('a missing centrally declared WordPress.org slug is introduced without other manifest drift', () => {
+  const { root, cleanup } = fixture();
+  try {
+    mkdirSync(join(root, '.github'), { recursive: true });
+    const existing = { $schema: 'https://example.test/plugin-standard.schema.json', ...target.manifest };
+    const manifestPath = join(root, '.github/plugin-standard.json');
+    writeFileSync(manifestPath, `${JSON.stringify(existing, null, 2)}\n`);
+    const distinct = structuredClone(target);
+    distinct.manifest.wordpress_org_slug = 'directory-plugin';
+
+    const audit = synchronize({ root, target: distinct, policyRef, mode: 'audit' });
+    assert.deepEqual(audit.conflicts, []);
+    assert.ok(audit.changes.some(({ path, action }) => path === '.github/plugin-standard.json' && action === 'update'));
+    assert.equal(JSON.parse(readFileSync(manifestPath, 'utf8')).wordpress_org_slug, undefined);
+
+    const result = synchronize({ root, target: distinct, policyRef, mode: 'apply' });
+    assert.deepEqual(result.conflicts, []);
+    assert.ok(result.changes.some(({ path, action }) => path === '.github/plugin-standard.json' && action === 'update'));
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    for (const [key, value] of Object.entries(existing)) assert.deepEqual(manifest[key], value);
+    assert.equal(manifest.wordpress_org_slug, 'directory-plugin');
+  } finally {
+    cleanup();
+  }
+});
+
+test('WordPress.org slug introduction rejects noncanonical manifest source', () => {
+  const existing = { $schema: 'https://example.test/plugin-standard.schema.json', ...target.manifest };
+  const canonical = `${JSON.stringify(existing, null, 2)}\n`;
+  for (const [name, source] of [
+    ['four-space-indentation', `${JSON.stringify(existing, null, 4)}\n`],
+    ['crlf-line-endings', canonical.replaceAll('\n', '\r\n')],
+    ['duplicate-key', canonical.replace('  "tested_wordpress": "7.1",', '  "tested_wordpress": "1.0",\n  "tested_wordpress": "7.1",')],
+  ]) {
+    const { root, cleanup } = fixture();
+    try {
+      mkdirSync(join(root, '.github'), { recursive: true });
+      const manifestPath = join(root, '.github/plugin-standard.json');
+      writeFileSync(manifestPath, source);
+      const distinct = structuredClone(target);
+      distinct.manifest.wordpress_org_slug = 'directory-plugin';
+
+      const result = synchronize({ root, target: distinct, policyRef, mode: 'apply' });
+      assert.equal(result.conflicts.length, 1, name);
+      assert.equal(result.conflicts[0].path, '.github/plugin-standard.json', name);
+      assert.equal(result.conflicts[0].reason, 'repository manifest differs from the portfolio inventory; reconcile it deliberately', name);
+      assert.equal(readFileSync(manifestPath, 'utf8'), source, name);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('WordPress.org slug introduction rejects every other manifest difference', () => {
+  for (const [name, actual, desired] of [
+    ['other-field-drift', { ...target.manifest, tested_wordpress: '7.0' }, { ...target.manifest, wordpress_org_slug: 'directory-plugin' }],
+    ['different-override', { ...target.manifest, wordpress_org_slug: 'other-plugin' }, { ...target.manifest, wordpress_org_slug: 'directory-plugin' }],
+    ['unexpected-override', { ...target.manifest, wordpress_org_slug: 'directory-plugin' }, target.manifest],
+  ]) {
+    const { root, cleanup } = fixture();
+    try {
+      mkdirSync(join(root, '.github'), { recursive: true });
+      const manifestPath = join(root, '.github/plugin-standard.json');
+      const source = `${JSON.stringify(actual, null, 2)}\n`;
+      writeFileSync(manifestPath, source);
+      const desiredTarget = { ...target, manifest: desired };
+      const result = synchronize({ root, target: desiredTarget, policyRef, mode: 'apply' });
+      assert.equal(result.conflicts[0].path, '.github/plugin-standard.json', name);
+      assert.equal(result.conflicts[0].reason, 'repository manifest differs from the portfolio inventory; reconcile it deliberately', name);
+      assert.equal(readFileSync(manifestPath, 'utf8'), source, name);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('another managed-path conflict holds back a valid WordPress.org slug introduction', () => {
+  const { root, cleanup } = fixture();
+  try {
+    mkdirSync(join(root, '.github/workflows'), { recursive: true });
+    const manifestPath = join(root, '.github/plugin-standard.json');
+    writeFileSync(manifestPath, `${JSON.stringify(target.manifest, null, 2)}\n`);
+    writeFileSync(join(root, '.github/workflows/ci.yml'), '# Repository-owned workflow.\n');
+    const distinct = structuredClone(target);
+    distinct.manifest.wordpress_org_slug = 'directory-plugin';
+
+    const result = synchronize({ root, target: distinct, policyRef, mode: 'apply' });
+    assert.ok(result.conflicts.some(({ path }) => path === '.github/workflows/ci.yml'));
+    assert.equal(JSON.parse(readFileSync(manifestPath, 'utf8')).wordpress_org_slug, undefined);
   } finally {
     cleanup();
   }

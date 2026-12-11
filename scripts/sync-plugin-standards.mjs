@@ -164,6 +164,22 @@ function comparableManifest(manifest) {
   return Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== '$schema').sort(([left], [right]) => left.localeCompare(right)));
 }
 
+function manifestWithWordPressOrgSlugIntroduction(actual, expected, source) {
+  if (source !== `${JSON.stringify(actual, null, 2)}\n`) return null;
+  const actualComparable = comparableManifest(actual);
+  const expectedComparable = comparableManifest(expected);
+  if (!('wordpress_org_slug' in expectedComparable) || 'wordpress_org_slug' in actualComparable) return null;
+  const { wordpress_org_slug: _wordpressOrgSlug, ...expectedWithoutWordPressOrgSlug } = expectedComparable;
+  if (JSON.stringify(actualComparable) !== JSON.stringify(expectedWithoutWordPressOrgSlug)) return null;
+
+  const introduced = {};
+  for (const [key, value] of Object.entries(actual)) {
+    introduced[key] = value;
+    if (key === 'slug') introduced.wordpress_org_slug = expected.wordpress_org_slug;
+  }
+  return introduced;
+}
+
 function safeManagedPath(root, relativePath) {
   const canonicalRoot = realpathSync(root);
   const path = resolve(canonicalRoot, relativePath);
@@ -286,7 +302,13 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
       if (errors.length) {
         conflicts.push({ path: relativePath, reason: errors.join(' ') });
       } else if (JSON.stringify(comparableManifest(actual)) !== JSON.stringify(comparableManifest(target.manifest))) {
-        conflicts.push({ path: relativePath, reason: 'repository manifest differs from the portfolio inventory; reconcile it deliberately' });
+        const introduced = manifestWithWordPressOrgSlugIntroduction(actual, target.manifest, current);
+        if (introduced) {
+          changes.push({ path: relativePath, action: 'update' });
+          writes.push({ relativePath, desired: `${JSON.stringify(introduced, null, 2)}\n` });
+        } else {
+          conflicts.push({ path: relativePath, reason: 'repository manifest differs from the portfolio inventory; reconcile it deliberately' });
+        }
       }
       continue;
     }
