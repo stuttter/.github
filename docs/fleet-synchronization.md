@@ -94,8 +94,10 @@ node scripts/sync-plugin-standards.mjs \
 ```
 
 Use `--mode apply` only in a disposable branch or checkout. Apply mode creates
-missing files and updates marked files, but still stops on repository-owned
-content or manifest disagreement.
+missing files and updates marked files. It may also add only the centrally
+declared `wordpress_org_slug` to an otherwise identical existing manifest, as
+described above. It still stops on repository-owned content or any other
+manifest disagreement.
 
 ## GitHub workflow
 

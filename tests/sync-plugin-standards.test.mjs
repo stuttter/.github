@@ -295,11 +295,12 @@ test('an existing manifest must be reconciled rather than overwritten', () => {
   try {
     mkdirSync(join(root, '.github'), { recursive: true });
     const different = structuredClone(target.manifest);
-    different.minimum_php = '8.0';
+    different.tested_wordpress = '7.0';
     writeFileSync(join(root, '.github/plugin-standard.json'), `${JSON.stringify(different, null, 2)}\n`);
     const result = synchronize({ root, target, policyRef, mode: 'apply' });
     assert.equal(result.conflicts[0].path, '.github/plugin-standard.json');
-    assert.equal(JSON.parse(readFileSync(join(root, '.github/plugin-standard.json'), 'utf8')).minimum_php, '8.0');
+    assert.equal(result.conflicts[0].reason, 'repository manifest differs from the portfolio inventory; reconcile it deliberately');
+    assert.equal(JSON.parse(readFileSync(join(root, '.github/plugin-standard.json'), 'utf8')).tested_wordpress, '7.0');
   } finally {
     cleanup();
   }
@@ -333,7 +334,7 @@ test('a missing centrally declared WordPress.org slug is introduced without othe
 
 test('WordPress.org slug introduction rejects every other manifest difference', () => {
   for (const [name, actual, desired] of [
-    ['other-field-drift', { ...target.manifest, minimum_php: '8.0' }, { ...target.manifest, wordpress_org_slug: 'directory-plugin' }],
+    ['other-field-drift', { ...target.manifest, tested_wordpress: '7.0' }, { ...target.manifest, wordpress_org_slug: 'directory-plugin' }],
     ['different-override', { ...target.manifest, wordpress_org_slug: 'other-plugin' }, { ...target.manifest, wordpress_org_slug: 'directory-plugin' }],
     ['unexpected-override', { ...target.manifest, wordpress_org_slug: 'directory-plugin' }, target.manifest],
   ]) {
@@ -346,6 +347,7 @@ test('WordPress.org slug introduction rejects every other manifest difference', 
       const desiredTarget = { ...target, manifest: desired };
       const result = synchronize({ root, target: desiredTarget, policyRef, mode: 'apply' });
       assert.equal(result.conflicts[0].path, '.github/plugin-standard.json', name);
+      assert.equal(result.conflicts[0].reason, 'repository manifest differs from the portfolio inventory; reconcile it deliberately', name);
       assert.equal(readFileSync(manifestPath, 'utf8'), source, name);
     } finally {
       cleanup();
