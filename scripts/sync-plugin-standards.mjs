@@ -164,6 +164,14 @@ function comparableManifest(manifest) {
   return Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== '$schema').sort(([left], [right]) => left.localeCompare(right)));
 }
 
+function isWordPressOrgSlugIntroduction(actual, expected) {
+  const actualComparable = comparableManifest(actual);
+  const expectedComparable = comparableManifest(expected);
+  if (!('wordpress_org_slug' in expectedComparable) || 'wordpress_org_slug' in actualComparable) return false;
+  const { wordpress_org_slug: _wordpressOrgSlug, ...expectedWithoutWordPressOrgSlug } = expectedComparable;
+  return JSON.stringify(actualComparable) === JSON.stringify(expectedWithoutWordPressOrgSlug);
+}
+
 function safeManagedPath(root, relativePath) {
   const canonicalRoot = realpathSync(root);
   const path = resolve(canonicalRoot, relativePath);
@@ -286,7 +294,12 @@ export function synchronize({ root, target, policyRef, mode = 'audit' }) {
       if (errors.length) {
         conflicts.push({ path: relativePath, reason: errors.join(' ') });
       } else if (JSON.stringify(comparableManifest(actual)) !== JSON.stringify(comparableManifest(target.manifest))) {
-        conflicts.push({ path: relativePath, reason: 'repository manifest differs from the portfolio inventory; reconcile it deliberately' });
+        if (isWordPressOrgSlugIntroduction(actual, target.manifest)) {
+          changes.push({ path: relativePath, action: 'update' });
+          writes.push({ relativePath, desired });
+        } else {
+          conflicts.push({ path: relativePath, reason: 'repository manifest differs from the portfolio inventory; reconcile it deliberately' });
+        }
       }
       continue;
     }
