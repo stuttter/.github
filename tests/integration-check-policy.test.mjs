@@ -150,7 +150,6 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
     'stuttter/wp-term-icons',
     'stuttter/ludicrousdb',
     'JJJ/post-type-switcher',
-    'JJJ/ab-testing-for-wp',
   ]);
   assert.equal(prettyFilters.integration.plugin_check, true);
   assert.equal(inventory.repositories.find(({ repository }) => repository === 'stuttter/wp-user-groups').integration.plugin_check, true);
@@ -271,26 +270,26 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
   });
 });
 
-test('enabled plugins retain their reviewed WordPress compatibility declarations', () => {
+test('A/B Testing retains its published requirements before adoption', () => {
+  const inventory = JSON.parse(readFileSync(new URL('../portfolio/plugins.json', import.meta.url), 'utf8'));
+  const target = inventory.repositories.find(({ repository }) => repository === 'JJJ/ab-testing-for-wp');
+  assert.equal(target.enabled, false);
+  assert.deepEqual(target.managed_paths, []);
+  assert.equal(target.owner_policy, 'jjj-maintainer');
+  assert.equal(target.release_credentials, 'repository');
+  assert.equal(target.manifest.minimum_php, '7.4');
+  assert.equal(target.manifest.minimum_wordpress, '5.0');
+  assert.equal(target.manifest.tested_wordpress, '5.4');
+});
+
+test('every enabled portfolio repository declares WordPress 7.2 compatibility', () => {
   const inventory = JSON.parse(readFileSync(new URL('../portfolio/plugins.json', import.meta.url), 'utf8'));
   const enabled = inventory.repositories.filter(({ enabled: isEnabled }) => isEnabled);
   const userSignups = enabled.find(({ repository }) => repository === 'stuttter/wp-user-signups');
   const multiNetwork = enabled.find(({ repository }) => repository === 'stuttter/wp-multi-network');
 
-  assert.equal(enabled.length, 18);
-  const testing = enabled.find(({ repository }) => repository === 'JJJ/ab-testing-for-wp');
-  assert.equal(testing.manifest.tested_wordpress, '5.4');
-  assert.equal(testing.manifest.minimum_wordpress, '5.0');
-  assert.equal(testing.compatibility_exception.minimum_wordpress, '5.0');
-  assert.equal(testing.manifest.minimum_php, '7.4');
-  assert.equal(testing.owner_policy, 'jjj-maintainer');
-  assert.equal(testing.release_credentials, 'repository');
-  assert.deepEqual(testing.protection.extra_required_checks, ['Check source', 'E2E tests']);
-  assert.equal(testing.checks.node.script, 'build:check');
-  assert.equal(testing.integration.plugin_check, true);
-  for (const target of enabled) {
-    if (target !== testing) assert.equal(target.manifest.tested_wordpress, '7.2', target.repository);
-  }
+  assert.equal(enabled.length, 17);
+  assert.deepEqual([...new Set(enabled.map(({ manifest }) => manifest.tested_wordpress))], ['7.2']);
   assert.deepEqual(userSignups.protection.extra_required_checks, [
     'WordPress 6.4 / PHP 7.4 / single-site',
     'WordPress 7.2 / PHP 8.4 / single-site',
