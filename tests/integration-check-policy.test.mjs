@@ -279,9 +279,8 @@ test('enabled plugins retain their reviewed WordPress compatibility declarations
 
   assert.equal(enabled.length, 18);
   const testing = enabled.find(({ repository }) => repository === 'JJJ/ab-testing-for-wp');
-  assert.equal(testing.manifest.tested_wordpress, '5.4');
-  assert.equal(testing.manifest.minimum_wordpress, '5.0');
-  assert.equal(testing.compatibility_exception.minimum_wordpress, '5.0');
+  assert.equal(testing.manifest.minimum_wordpress, '6.4');
+  assert.equal(testing.compatibility_exception, undefined);
   assert.equal(testing.manifest.minimum_php, '7.4');
   assert.equal(testing.owner_policy, 'jjj-maintainer');
   assert.equal(testing.release_credentials, 'repository');
@@ -289,7 +288,7 @@ test('enabled plugins retain their reviewed WordPress compatibility declarations
   assert.equal(testing.checks.node.script, 'build:check');
   assert.equal(testing.integration.plugin_check, true);
   for (const target of enabled) {
-    if (target !== testing) assert.equal(target.manifest.tested_wordpress, '7.2', target.repository);
+    assert.equal(target.manifest.tested_wordpress, '7.2', target.repository);
   }
   assert.deepEqual(userSignups.protection.extra_required_checks, [
     'WordPress 6.4 / PHP 7.4 / single-site',
