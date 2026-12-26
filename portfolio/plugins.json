@@ -691,6 +691,122 @@
         "release_branch": "master",
         "php_matrix": ["8.0", "8.2", "8.4"]
       }
+    },
+    {
+      "repository": "JJJ/ab-testing-for-wp",
+      "enabled": true,
+      "owner_policy": "jjj-maintainer",
+      "release_credentials": "repository",
+      "managed_paths": [
+        "ci",
+        "release",
+        "dependabot"
+      ],
+      "dependency_policy": {
+        "auto_merge": true,
+        "allow_minor": true,
+        "sync_pnpm_lock": false
+      },
+      "compatibility_exception": {
+        "minimum_wordpress": "5.0",
+        "reason": "Retain the published block editor minimum for existing A/B Testing installations. Exercise it in the WordPress integration matrix."
+      },
+      "protection": {
+        "extra_required_checks": [
+          "Check source",
+          "E2E tests"
+        ]
+      },
+      "checks": {
+        "phpunit": false,
+        "node": {
+          "version": "22",
+          "script": "build:check",
+          "scripts": {
+            "e2e:open": "node scripts/tasks.cjs",
+            "e2e:run": "node scripts/tasks.cjs",
+            "e2e:docker-compose": "node scripts/tasks.cjs",
+            "e2e:down": "node scripts/tasks.cjs",
+            "e2e:up": "node scripts/tasks.cjs",
+            "e2e:wipe-db": "node scripts/tasks.cjs",
+            "e2e:reset-db": "node scripts/tasks.cjs",
+            "e2e:setup-env": "node scripts/tasks.cjs",
+            "pretest": "npm run clean-build && npm run e2e:setup-env",
+            "test": "npm run e2e:run",
+            "posttest": "npm run e2e:down",
+            "pretest:dev": "npm run e2e:setup-env && npm run e2e:reset-db",
+            "test:dev": "npm run e2e:open",
+            "lint": "node scripts/tasks.cjs",
+            "tsc": "node scripts/tasks.cjs",
+            "build": "node scripts/tasks.cjs",
+            "dev": "node scripts/tasks.cjs",
+            "clean": "node scripts/tasks.cjs",
+            "composer": "node scripts/tasks.cjs",
+            "bump-version": "node scripts/tasks.cjs",
+            "clean-build": "npm run clean && npm run build",
+            "analyze": "node scripts/tasks.cjs",
+            "build:check": "node scripts/check-build.cjs"
+          },
+          "files": [
+            {
+              "path": "package.json",
+              "sha256": "042ac2308327bdfa3d86481f7aac536503082a75a1c7ef849f2d7e322cb87848"
+            },
+            {
+              "path": "package-lock.json",
+              "sha256": "43974f8ea3c105dcf42c4b131d2f3b9f596e875ed9e85a1bc54a061503853872"
+            },
+            {
+              "path": "scripts/tasks.cjs",
+              "sha256": "cbb71a4c1c3d4a1e279bc1509fe29dc6e2e27920102bccb80f302ff61d9d107f"
+            },
+            {
+              "path": "scripts/check-build.cjs",
+              "sha256": "e1fb2a4ab35f5ca98253cfd6039b1aeb1d871502e9dd6c2bba7e95a61edffefc"
+            },
+            {
+              "path": "webpack.config.js",
+              "sha256": "23361a9d37c703f289ab1a5d6c9d7686b0f84f1919924f181416009fb99e116d"
+            },
+            {
+              "path": "babel.config.js",
+              "sha256": "decc07973afc5938b994009643f6f0ed52a4e672eccd139bae9b2b19ad59ecd2"
+            },
+            {
+              "path": "tsconfig.json",
+              "sha256": "55d8d5e733fa648a58479f6684f02858f79e4c7cc6654b058bda5c68d77b02f9"
+            },
+            {
+              "path": "scripts/bump.sh",
+              "sha256": "7a4cbef72b7cc0dda3d5499580a745df3fad550e005ad771d4a99c62a73d3723"
+            }
+          ]
+        }
+      },
+      "integration": {
+        "plugin_check": true,
+        "wordpress": {
+          "path": "tests/integration/smoke.php",
+          "sha256": "8f88d368e70737a89a8191713044d3aa89d287d0ae6d9185f969c269ee2a0b57"
+        }
+      },
+      "manifest": {
+        "slug": "ab-testing-for-wp",
+        "main_file": "ab-testing-for-wp.php",
+        "risk": "elevated",
+        "minimum_php": "7.4",
+        "minimum_wordpress": "5.0",
+        "tested_wordpress": "5.4",
+        "wordpress_org": true,
+        "multisite": false,
+        "release_branch": "master",
+        "php_matrix": [
+          "7.4",
+          "8.0",
+          "8.2",
+          "8.4"
+        ]
+      }
     }
   ]
 }
