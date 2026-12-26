@@ -9,8 +9,9 @@ topic, name pattern, or search result is intentionally not supported.
 
 Inventory targets normally belong to the Stuttter organization. A target under
 the `JJJ` account is accepted only when its inventory record explicitly declares
-the `jjj-maintainer` owner policy. This preserves Post Type Switcher's public
-ownership without turning owner discovery into enrollment.
+the `jjj-maintainer` owner policy. This preserves the public ownership of Post Type
+Switcher and A/B Testing for WordPress without automatically enrolling other
+repositories.
 
 The synchronizer manages only these paths:
 
@@ -235,12 +236,13 @@ job remains blocked by the fixed `wordpress.org` environment gate. Protect the
 managed caller and all workflow files from unreviewed changes.
 
 An inventory record may declare repository-scoped release credentials only with
-the explicit `jjj-maintainer` owner policy. That exception is currently for
-`JJJ/post-type-switcher`. The repository must contain both canonical
-WordPress.org Actions secrets, must not contain reusable-workflow alias secrets,
-and must not copy credentials into its protected environment. Central audits
-exclude that repository from the Stuttter organization-secret allowlist while
-still checking its release environment and caller contract.
+the explicit `jjj-maintainer` owner policy. This currently covers
+`JJJ/post-type-switcher` and `JJJ/ab-testing-for-wp`. Each repository must
+contain both canonical WordPress.org Actions secrets, must not contain reusable
+workflow alias secrets, and must not copy credentials into its protected
+environment. Central audits
+exclude these repositories from the Stuttter organization-secret allowlist while
+still checking each release environment and caller contract.
 
 Create the environment in GitHub first, require JJJ's review, disable
 administrator bypass, and restrict deployment to the inventory's exact release

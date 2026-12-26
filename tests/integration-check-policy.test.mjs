@@ -270,6 +270,18 @@ test('only reviewed WordPress integration pilots are enrolled', () => {
   });
 });
 
+test('A/B Testing retains its published requirements before adoption', () => {
+  const inventory = JSON.parse(readFileSync(new URL('../portfolio/plugins.json', import.meta.url), 'utf8'));
+  const target = inventory.repositories.find(({ repository }) => repository === 'JJJ/ab-testing-for-wp');
+  assert.equal(target.enabled, false);
+  assert.deepEqual(target.managed_paths, []);
+  assert.equal(target.owner_policy, 'jjj-maintainer');
+  assert.equal(target.release_credentials, 'repository');
+  assert.equal(target.manifest.minimum_php, '7.4');
+  assert.equal(target.manifest.minimum_wordpress, '5.0');
+  assert.equal(target.manifest.tested_wordpress, '5.4');
+});
+
 test('every enabled portfolio repository declares WordPress 7.2 compatibility', () => {
   const inventory = JSON.parse(readFileSync(new URL('../portfolio/plugins.json', import.meta.url), 'utf8'));
   const enabled = inventory.repositories.filter(({ enabled: isEnabled }) => isEnabled);

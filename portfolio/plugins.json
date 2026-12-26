@@ -691,6 +691,34 @@
         "release_branch": "master",
         "php_matrix": ["8.0", "8.2", "8.4"]
       }
+    },
+    {
+      "repository": "JJJ/ab-testing-for-wp",
+      "enabled": false,
+      "owner_policy": "jjj-maintainer",
+      "release_credentials": "repository",
+      "managed_paths": [],
+      "checks": {
+        "phpunit": false
+      },
+      "integration": {},
+      "manifest": {
+        "slug": "ab-testing-for-wp",
+        "main_file": "ab-testing-for-wp.php",
+        "risk": "elevated",
+        "minimum_php": "7.4",
+        "minimum_wordpress": "5.0",
+        "tested_wordpress": "5.4",
+        "wordpress_org": true,
+        "multisite": false,
+        "release_branch": "master",
+        "php_matrix": [
+          "7.4",
+          "8.0",
+          "8.2",
+          "8.4"
+        ]
+      }
     }
   ]
 }
