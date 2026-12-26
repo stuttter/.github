@@ -707,10 +707,6 @@
         "allow_minor": true,
         "sync_pnpm_lock": false
       },
-      "compatibility_exception": {
-        "minimum_wordpress": "5.0",
-        "reason": "Retain the published block editor minimum for existing A/B Testing installations. Exercise it in the WordPress integration matrix."
-      },
       "protection": {
         "extra_required_checks": [
           "Check source",
@@ -787,7 +783,7 @@
         "plugin_check": true,
         "wordpress": {
           "path": "tests/integration/smoke.php",
-          "sha256": "8f88d368e70737a89a8191713044d3aa89d287d0ae6d9185f969c269ee2a0b57"
+          "sha256": "aad78a06e081fb275e5153d7eb181390080b39d88fda094c1c0caf1e88ce61e3"
         }
       },
       "manifest": {
@@ -795,8 +791,8 @@
         "main_file": "ab-testing-for-wp.php",
         "risk": "elevated",
         "minimum_php": "7.4",
-        "minimum_wordpress": "5.0",
-        "tested_wordpress": "5.4",
+        "minimum_wordpress": "6.4",
+        "tested_wordpress": "7.2",
         "wordpress_org": true,
         "multisite": false,
         "release_branch": "master",
